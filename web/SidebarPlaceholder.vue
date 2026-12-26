@@ -43,11 +43,15 @@ defineProps<{ sheet?: boolean; name: string }>();
 		<div class="flex min-h-0 flex-1 flex-col px-2">
 			<div class="flex min-h-0 flex-1 flex-col gap-4">
 				<div class="shrink-0 pt-1.5">
-					<div class="flex h-8 items-center gap-1" aria-hidden="true">
-						<div class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-4 px-2 text-sm font-medium text-ink-gray-5">
+					<div
+						class="flex h-8 w-full items-center overflow-hidden rounded-4 border border-outline-gray-2 bg-surface-base shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.2)]"
+						aria-hidden="true"
+					>
+						<div class="flex h-full min-w-0 flex-1 items-center gap-2 px-[7px] text-sm font-medium text-ink-gray-5">
 							<span class="lucide-square-pen size-4 shrink-0 text-ink-gray-4" />
 							<span>New chat</span>
 						</div>
+						<span class="my-1.5 shrink-0 self-stretch border-s border-outline-gray-2" />
 						<div class="flex size-8 shrink-0 items-center justify-center text-ink-gray-4">
 							<span class="lucide-search size-4" />
 						</div>
@@ -76,11 +80,15 @@ defineProps<{ sheet?: boolean; name: string }>();
 		</div>
 		<div class="flex flex-col gap-4">
 			<div class="shrink-0 pt-1.5">
-				<div class="flex h-11 items-center gap-1" aria-hidden="true">
-					<div class="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-4 px-2 text-sm font-medium text-ink-gray-5">
+				<div
+					class="flex h-11 w-full items-center overflow-hidden rounded-4 border border-outline-gray-2 bg-surface-base shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.2)]"
+					aria-hidden="true"
+				>
+					<div class="flex h-full min-w-0 flex-1 items-center gap-2 px-[7px] text-sm font-medium text-ink-gray-5">
 						<span class="lucide-square-pen size-4 shrink-0 text-ink-gray-4" />
 						<span>New chat</span>
 					</div>
+					<span class="my-1.5 shrink-0 self-stretch border-s border-outline-gray-2" />
 					<div class="flex size-11 shrink-0 items-center justify-center text-ink-gray-4">
 						<span class="lucide-search size-4" />
 					</div>

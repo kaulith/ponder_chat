@@ -36,7 +36,7 @@ const search = useThreadSearch(query);
 const showingSearch = computed(() => !slots.action || searchOpen.value || Boolean(query.value));
 
 function focusSearch() {
-	searchInput.value?.focus();
+	searchInput.value?.focus({ preventScroll: true });
 }
 
 async function openSearch() {
@@ -53,7 +53,7 @@ function closeSearch() {
 function clearOrCloseSearch() {
 	if (query.value) {
 		query.value = "";
-		searchInput.value?.focus();
+		focusSearch();
 		return;
 	}
 	searchOpen.value = false;
@@ -193,70 +193,76 @@ async function moveToTrash(thread: ThreadSummary) {
 <template>
 	<nav data-slot="thread-list" aria-label="Threads" class="flex flex-col gap-4" :class="{ 'min-h-0 flex-1': scroll }">
 		<div class="shrink-0 pt-1.5">
-			<Transition
-				mode="out-in"
-				enter-active-class="transition-[opacity,transform] duration-150 ease-out-strong motion-reduce:transition-none"
-				enter-from-class="opacity-0 scale-[0.98]"
-				leave-active-class="transition-opacity duration-100 ease-out-strong motion-reduce:transition-none"
-				leave-to-class="opacity-0"
-				@enter="focusSearch"
+			<div
+				data-slot="sidebar-action-bar"
+				:data-searching="showingSearch ? 'true' : 'false'"
+				:class="[
+					scroll ? 'h-8 [@media(pointer:coarse)]:h-11' : 'h-11',
+					showingSearch
+						? 'border-outline-gray-3 shadow-sm dark:bg-surface-gray-2'
+						: 'border-outline-gray-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-outline-gray-3 dark:shadow-[0_1px_2px_rgba(0,0,0,0.2)]',
+				]"
+				class="group relative w-full overflow-hidden rounded-4 border bg-surface-base transition-[border-color,box-shadow,background-color] duration-200 ease-out-strong focus-within:border-outline-gray-4 focus-within:shadow-sm"
 			>
-				<div v-if="!showingSearch" key="actions" class="flex h-8 items-center gap-1 [@media(pointer:coarse)]:h-11">
-					<slot name="action" />
-					<button
-						type="button"
-						aria-label="Search chats"
-						title="Search chats"
-						class="flex size-8 shrink-0 items-center justify-center rounded-4 text-ink-gray-6 transition-colors duration-150 ease-out-strong hover:bg-surface-gray-2 hover:text-ink-gray-9 active:bg-surface-gray-3 [@media(pointer:coarse)]:size-11"
-						@click="openSearch"
-					>
-						<span class="lucide-search size-4" aria-hidden="true" />
-					</button>
-				</div>
-				<div
-					v-else
-					key="search"
-					class="group relative flex h-8 w-full origin-right items-center rounded-4 border border-outline-gray-2 bg-surface-base shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow,background-color] duration-150 ease-out-strong focus-within:border-outline-gray-4 focus-within:shadow-sm dark:bg-surface-gray-2 dark:shadow-[0_1px_2px_rgba(0,0,0,0.2)] [@media(pointer:coarse)]:h-11"
+				<Transition
+					enter-active-class="transition-[opacity,transform] duration-[220ms] ease-out-strong motion-reduce:transition-opacity"
+					enter-from-class="-translate-x-2 opacity-0 motion-reduce:translate-x-0"
+					leave-active-class="pointer-events-none transition-[opacity,transform] duration-[170ms] ease-out-strong motion-reduce:transition-opacity"
+					leave-to-class="-translate-x-2 opacity-0 motion-reduce:translate-x-0"
 				>
-					<span
-						:class="search.searching.value ? 'lucide-loader-circle animate-spin text-ink-gray-7' : 'lucide-search text-ink-gray-5 group-focus-within:text-ink-gray-7'"
-						class="pointer-events-none absolute start-2 size-4 transition-colors duration-150"
-						aria-hidden="true"
-					/>
-					<input
-						ref="searchInput"
-						v-model="query"
-						type="search"
-						placeholder="Search chats…"
-						aria-label="Search chats"
-						:class="query ? 'pe-8' : slots.action ? 'pe-11' : 'pe-2'"
-						class="h-full w-full border-0 bg-transparent ps-8 text-sm text-ink-gray-9 placeholder:text-ink-gray-5 focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
-						@keydown.esc="closeSearch"
-						@blur="onSearchBlur"
-					/>
-					<button
-						v-if="query"
-						type="button"
-						aria-label="Clear search"
-						class="absolute end-1.5 flex size-5 items-center justify-center rounded-full bg-surface-gray-2 text-ink-gray-6 transition-colors duration-150 hover:bg-surface-gray-3 hover:text-ink-gray-9 dark:bg-surface-gray-3 dark:hover:bg-surface-gray-4 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-3 [@media(pointer:coarse)]:after:content-['']"
-						@mousedown.prevent
-						@click="clearOrCloseSearch"
-					>
-						<span class="lucide-x size-3" aria-hidden="true" />
-					</button>
-					<button
-						v-else-if="slots.action"
-						type="button"
-						aria-label="Close search"
-						class="absolute end-1.5 flex items-center justify-center rounded-1 border border-outline-gray-2 bg-surface-gray-1 px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-gray-5 transition-colors duration-150 hover:border-outline-gray-3 hover:text-ink-gray-8 dark:bg-surface-gray-3 [@media(pointer:coarse)]:size-5 [@media(pointer:coarse)]:rounded-full [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:p-0 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-3 [@media(pointer:coarse)]:after:content-['']"
-						@mousedown.prevent
-						@click="clearOrCloseSearch"
-					>
-						<span class="[@media(pointer:coarse)]:hidden">Esc</span>
-						<span class="lucide-x hidden size-3 [@media(pointer:coarse)]:inline-block" aria-hidden="true" />
-					</button>
-				</div>
-			</Transition>
+					<div v-if="!showingSearch" class="absolute inset-0 flex items-center">
+						<slot name="action" />
+						<span class="my-1.5 shrink-0 self-stretch border-s border-outline-gray-2" aria-hidden="true" />
+						<button
+							type="button"
+							aria-label="Search chats"
+							title="Search chats"
+							:class="scroll ? 'size-8 [@media(pointer:coarse)]:size-11' : 'size-11'"
+							class="flex shrink-0 items-center justify-center text-ink-gray-6 transition-colors duration-150 ease-out-strong hover:bg-surface-gray-2 hover:text-ink-gray-9 active:bg-surface-gray-3 focus-visible:bg-surface-gray-2 focus-visible:text-ink-gray-9 focus-visible:outline-none dark:hover:bg-surface-gray-3"
+							@click="openSearch"
+						>
+							<span class="lucide-search size-4" aria-hidden="true" />
+						</button>
+					</div>
+				</Transition>
+				<Transition
+					enter-active-class="transition-[opacity,transform] duration-[220ms] ease-out-strong motion-reduce:transition-opacity"
+					enter-from-class="translate-x-2 opacity-0 motion-reduce:translate-x-0"
+					leave-active-class="pointer-events-none transition-[opacity,transform] duration-[170ms] ease-out-strong motion-reduce:transition-opacity"
+					leave-to-class="translate-x-2 opacity-0 motion-reduce:translate-x-0"
+					@enter="focusSearch"
+				>
+					<div v-if="showingSearch" class="absolute inset-0 flex items-center">
+						<span
+							:class="search.searching.value ? 'lucide-loader-circle animate-spin text-ink-gray-7' : 'lucide-search text-ink-gray-5 group-focus-within:text-ink-gray-7'"
+							class="pointer-events-none ms-[7px] size-4 shrink-0 transition-colors duration-150"
+							aria-hidden="true"
+						/>
+						<input
+							ref="searchInput"
+							v-model="query"
+							type="search"
+							placeholder="Search chats…"
+							aria-label="Search chats"
+							class="h-full min-w-0 flex-1 border-0 bg-transparent ps-2 pe-1 text-sm text-ink-gray-9 placeholder:text-ink-gray-5 focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+							@keydown.esc="closeSearch"
+							@blur="onSearchBlur"
+						/>
+						<button
+							v-if="query || slots.action"
+							type="button"
+							:aria-label="query ? 'Clear search' : 'Close search'"
+							:title="query ? 'Clear search' : 'Close search (Esc)'"
+							:class="scroll ? 'size-8 [@media(pointer:coarse)]:size-11' : 'size-11'"
+							class="flex shrink-0 items-center justify-center text-ink-gray-5 transition-colors duration-150 ease-out-strong hover:bg-surface-gray-2 hover:text-ink-gray-9 active:bg-surface-gray-3 focus-visible:bg-surface-gray-2 focus-visible:text-ink-gray-9 focus-visible:outline-none dark:hover:bg-surface-gray-3"
+							@mousedown.prevent
+							@click="clearOrCloseSearch"
+						>
+							<span class="lucide-x size-3.5" aria-hidden="true" />
+						</button>
+					</div>
+				</Transition>
+			</div>
 		</div>
 		<ScrollWrap :enabled="scroll">
 			<div ref="list" class="flex flex-col gap-4">
