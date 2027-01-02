@@ -45,25 +45,37 @@ const {
 	const vue = await import("vue");
 
 	const slotted = (name: string, tag = "div") =>
-		vue.defineComponent({ name, setup: (_, { slots, attrs }) => () => vue.h(tag, { ...attrs, "data-stub": name }, slots.default?.()) });
+		vue.defineComponent({
+			name,
+			setup:
+				(_, { slots, attrs }) =>
+				() =>
+					vue.h(tag, { ...attrs, "data-stub": name }, slots.default?.()),
+		});
 
 	const Button = vue.defineComponent({
 		name: "Button",
 		props: { variant: String, size: String, iconLeft: String },
 		emits: ["click"],
-		setup: (_, { slots, emit, attrs }) => () =>
-			vue.h("button", { ...attrs, type: "button", onClick: (event: MouseEvent) => emit("click", event) }, slots.default?.()),
+		setup:
+			(_, { slots, emit, attrs }) =>
+			() =>
+				vue.h("button", { ...attrs, type: "button", onClick: (event: MouseEvent) => emit("click", event) }, slots.default?.()),
 	});
 
 	const Alert = vue.defineComponent({
 		name: "Alert",
 		props: { theme: String, title: String, description: String, primaryAction: Object as () => { label: string; onClick: () => void } },
-		setup: (props, { attrs }) => () =>
-			vue.h("div", { ...attrs, role: "alert" }, [
-				vue.h("strong", props.title ?? ""),
-				vue.h("p", props.description ?? ""),
-				props.primaryAction ? vue.h("button", { type: "button", "data-alert-action": props.primaryAction.label, onClick: props.primaryAction.onClick }, props.primaryAction.label) : null,
-			]),
+		setup:
+			(props, { attrs }) =>
+			() =>
+				vue.h("div", { ...attrs, role: "alert" }, [
+					vue.h("strong", props.title ?? ""),
+					vue.h("p", props.description ?? ""),
+					props.primaryAction
+						? vue.h("button", { type: "button", "data-alert-action": props.primaryAction.label, onClick: props.primaryAction.onClick }, props.primaryAction.label)
+						: null,
+				]),
 	});
 
 	const submitSpy = vi.fn();
@@ -110,8 +122,10 @@ const {
 		name: "Suggestion",
 		props: { suggestion: { type: String, required: true } },
 		emits: ["select"],
-		setup: (props, { emit }) => () =>
-			vue.h("button", { type: "button", "data-suggestion": props.suggestion, onClick: () => emit("select", props.suggestion) }, props.suggestion),
+		setup:
+			(props, { emit }) =>
+			() =>
+				vue.h("button", { type: "button", "data-suggestion": props.suggestion, onClick: () => emit("select", props.suggestion) }, props.suggestion),
 	});
 
 	const CitationChip = vue.defineComponent({
@@ -123,121 +137,133 @@ const {
 			anchor: { type: Object as () => CiteAnchor | null, default: null },
 		},
 		emits: ["reveal", "edit", "remove", "save", "send", "cancel"],
-		setup: (props, { emit }) => () =>
-			vue.h(
-				"div",
-				{
-					"data-stub": props.composer ? "composer-cite-chip" : "message-cite-chip",
-					"data-editing": String(Boolean(props.editing)),
-					"data-has-anchor": String(Boolean(props.anchor)),
-				},
-				[
-					vue.h("button", { type: "button", "data-cite-act": "reveal", onClick: () => emit("reveal") }, "reveal"),
-					vue.h("button", { type: "button", "data-cite-act": "edit", onClick: () => emit("edit") }, "edit"),
-					vue.h("button", { type: "button", "data-cite-act": "remove", onClick: () => emit("remove") }, "remove"),
-					vue.h("button", { type: "button", "data-cite-act": "save", onClick: () => emit("save", "my note") }, "save"),
-					vue.h("button", { type: "button", "data-cite-act": "send", onClick: () => emit("send", "send note") }, "send"),
-					vue.h("button", { type: "button", "data-cite-act": "cancel", onClick: () => emit("cancel") }, "cancel"),
-					vue.h(
-						"button",
-						{
-							type: "button",
-							"data-cite-act": "read-anchor",
-							onClick: () => props.anchor?.getBoundingClientRect(),
-						},
-						"anchor",
-					),
-				],
-			),
+		setup:
+			(props, { emit }) =>
+			() =>
+				vue.h(
+					"div",
+					{
+						"data-stub": props.composer ? "composer-cite-chip" : "message-cite-chip",
+						"data-editing": String(Boolean(props.editing)),
+						"data-has-anchor": String(Boolean(props.anchor)),
+					},
+					[
+						vue.h("button", { type: "button", "data-cite-act": "reveal", onClick: () => emit("reveal") }, "reveal"),
+						vue.h("button", { type: "button", "data-cite-act": "edit", onClick: () => emit("edit") }, "edit"),
+						vue.h("button", { type: "button", "data-cite-act": "remove", onClick: () => emit("remove") }, "remove"),
+						vue.h("button", { type: "button", "data-cite-act": "save", onClick: () => emit("save", "my note") }, "save"),
+						vue.h("button", { type: "button", "data-cite-act": "send", onClick: () => emit("send", "send note") }, "send"),
+						vue.h("button", { type: "button", "data-cite-act": "cancel", onClick: () => emit("cancel") }, "cancel"),
+						vue.h(
+							"button",
+							{
+								type: "button",
+								"data-cite-act": "read-anchor",
+								onClick: () => props.anchor?.getBoundingClientRect(),
+							},
+							"anchor",
+						),
+					],
+				),
 	});
 
 	const CiteSelection = vue.defineComponent({
 		name: "CiteSelection",
 		props: { area: Object as () => HTMLElement | null },
 		emits: ["cite"],
-		setup: (_, { emit }) => () =>
-			vue.h("div", { "data-stub": "cite-selection" }, [
-				vue.h("button", {
-					type: "button",
-					"data-cite-trigger": "in-view",
-					onClick: () => {
-						const span = document.createElement("span");
-						const range = {
-							startContainer: { parentElement: span },
-							getBoundingClientRect: () => ({ top: 20, bottom: 40, left: 0, right: 100, width: 100, height: 20, x: 0, y: 20, toJSON: () => ({}) }),
-							getClientRects: () => ({ length: 1, item: () => ({ top: 20, bottom: 40, left: 0, right: 100, width: 100, height: 20 }) }),
-						} as unknown as Range;
-						const pending: PendingCite = {
-							citation: { messageId: "a1", text: "quoted text", start: 0, end: 11, prefix: "", suffix: "" },
-							range,
-							x: 0,
-							y: 0,
-							tooLong: false,
-						};
-						emit("cite", pending);
-					},
-				}),
-				vue.h("button", {
-					type: "button",
-					"data-cite-trigger": "empty-rects",
-					onClick: () => {
-						const range = {
-							startContainer: { parentElement: null },
-							getBoundingClientRect: () => ({ top: 20, bottom: 40, left: 0, right: 100, width: 100, height: 20, x: 0, y: 20, toJSON: () => ({}) }),
-							getClientRects: () => ({ length: 0, item: () => null }),
-						} as unknown as Range;
-						const pending: PendingCite = {
-							citation: { messageId: "a1", text: "second quote", start: 12, end: 24, prefix: "", suffix: "" },
-							range,
-							x: 0,
-							y: 0,
-							tooLong: false,
-						};
-						emit("cite", pending);
-					},
-				}),
-			]),
+		setup:
+			(_, { emit }) =>
+			() =>
+				vue.h("div", { "data-stub": "cite-selection" }, [
+					vue.h("button", {
+						type: "button",
+						"data-cite-trigger": "in-view",
+						onClick: () => {
+							const span = document.createElement("span");
+							const range = {
+								startContainer: { parentElement: span },
+								getBoundingClientRect: () => ({ top: 20, bottom: 40, left: 0, right: 100, width: 100, height: 20, x: 0, y: 20, toJSON: () => ({}) }),
+								getClientRects: () => ({ length: 1, item: () => ({ top: 20, bottom: 40, left: 0, right: 100, width: 100, height: 20 }) }),
+							} as unknown as Range;
+							const pending: PendingCite = {
+								citation: { messageId: "a1", text: "quoted text", start: 0, end: 11, prefix: "", suffix: "" },
+								range,
+								x: 0,
+								y: 0,
+								tooLong: false,
+							};
+							emit("cite", pending);
+						},
+					}),
+					vue.h("button", {
+						type: "button",
+						"data-cite-trigger": "empty-rects",
+						onClick: () => {
+							const range = {
+								startContainer: { parentElement: null },
+								getBoundingClientRect: () => ({ top: 20, bottom: 40, left: 0, right: 100, width: 100, height: 20, x: 0, y: 20, toJSON: () => ({}) }),
+								getClientRects: () => ({ length: 0, item: () => null }),
+							} as unknown as Range;
+							const pending: PendingCite = {
+								citation: { messageId: "a1", text: "second quote", start: 12, end: 24, prefix: "", suffix: "" },
+								range,
+								x: 0,
+								y: 0,
+								tooLong: false,
+							};
+							emit("cite", pending);
+						},
+					}),
+				]),
 	});
 
 	const SkillChip = vue.defineComponent({
 		name: "SkillChip",
 		props: { name: String, removable: Boolean },
 		emits: ["remove"],
-		setup: (props, { emit }) => () =>
-			vue.h("span", { "data-stub": "skill-chip", "data-skill": props.name }, [
-				props.name ?? "",
-				props.removable ? vue.h("button", { type: "button", "data-skill-remove": props.name, onClick: () => emit("remove") }, "x") : null,
-			]),
+		setup:
+			(props, { emit }) =>
+			() =>
+				vue.h("span", { "data-stub": "skill-chip", "data-skill": props.name }, [
+					props.name ?? "",
+					props.removable ? vue.h("button", { type: "button", "data-skill-remove": props.name, onClick: () => emit("remove") }, "x") : null,
+				]),
 	});
 
 	const SkillMenu = vue.defineComponent({
 		name: "SkillMenu",
 		props: { items: Array, query: String, active: Number },
 		emits: ["choose", "hover"],
-		setup: (props, { emit }) => () =>
-			vue.h("div", { "data-stub": "skill-menu", "data-active": String(props.active) }, [
-				vue.h("button", { type: "button", "data-skill-hover": "1", onClick: () => emit("hover", 1) }),
-				vue.h("button", { type: "button", "data-skill-choose": "0", onClick: () => emit("choose", { name: "writer" }) }),
-			]),
+		setup:
+			(props, { emit }) =>
+			() =>
+				vue.h("div", { "data-stub": "skill-menu", "data-active": String(props.active) }, [
+					vue.h("button", { type: "button", "data-skill-hover": "1", onClick: () => emit("hover", 1) }),
+					vue.h("button", { type: "button", "data-skill-choose": "0", onClick: () => emit("choose", { name: "writer" }) }),
+				]),
 	});
 
 	const MessageParts = vue.defineComponent({
 		name: "MessageParts",
 		props: { message: Object as () => UIMessage, streaming: Boolean },
 		emits: ["approve", "deny"],
-		setup: (props, { emit }) => () =>
-			vue.h("div", { "data-stub": "message-parts", "data-msg": props.message?.id }, [
-				vue.h("button", { type: "button", "data-part-act": "approve", onClick: () => emit("approve", "ap-1") }),
-				vue.h("button", { type: "button", "data-part-act": "deny", onClick: () => emit("deny", "ap-2") }),
-			]),
+		setup:
+			(props, { emit }) =>
+			() =>
+				vue.h("div", { "data-stub": "message-parts", "data-msg": props.message?.id }, [
+					vue.h("button", { type: "button", "data-part-act": "approve", onClick: () => emit("approve", "ap-1") }),
+					vue.h("button", { type: "button", "data-part-act": "deny", onClick: () => emit("deny", "ap-2") }),
+				]),
 	});
 
 	const ReplyFeedback = vue.defineComponent({
 		name: "ReplyFeedback",
 		props: { rating: String },
 		emits: ["vote"],
-		setup: (_, { emit }) => () =>
-			vue.h("button", { type: "button", "data-stub": "reply-feedback", onClick: () => emit("vote", "up") }),
+		setup:
+			(_, { emit }) =>
+			() =>
+				vue.h("button", { type: "button", "data-stub": "reply-feedback", onClick: () => emit("vote", "up") }),
 	});
 
 	// A button per person's message that asks the chat to render it, and shows the answer.
@@ -274,7 +300,10 @@ const {
 	const Loader = vue.defineComponent({
 		name: "Loader",
 		props: { text: String },
-		setup: (props, { attrs }) => () => vue.h("div", { ...attrs, "data-stub": "loader" }, props.text ?? ""),
+		setup:
+			(props, { attrs }) =>
+			() =>
+				vue.h("div", { ...attrs, "data-stub": "loader" }, props.text ?? ""),
 	});
 
 	const chatMessages = vue.ref<UIMessage[]>([]);
@@ -379,8 +408,10 @@ const {
 				name: "PromptInputQueue",
 				props: { editing: String, items: Array },
 				emits: ["update:editing", "steer", "remove", "update", "reorder"],
-				setup: (_, { emit }) => () =>
-					vue.h("button", { type: "button", "data-stub": "prompt-input-queue", onClick: () => emit("update:editing", "q1") }),
+				setup:
+					(props, { emit }) =>
+					() =>
+						vue.h("button", { type: "button", "data-stub": "prompt-input-queue", "data-editing": props.editing ?? "", onClick: () => emit("update:editing", "q1") }),
 			}),
 			PromptInputSubmit: slotted("PromptInputSubmit", "button"),
 			PromptInputTextarea,
@@ -416,25 +447,31 @@ const {
 				name: "ModelSelector",
 				props: { modelValue: String, models: Array },
 				emits: ["update:modelValue"],
-				setup: (_, { emit }) => () =>
-					vue.h("button", { type: "button", "data-stub": "model-selector", onClick: () => emit("update:modelValue", "claude-sonnet") }),
+				setup:
+					(props, { emit }) =>
+					() =>
+						vue.h("button", { type: "button", "data-stub": "model-selector", "data-model": props.modelValue ?? "", onClick: () => emit("update:modelValue", "claude-sonnet") }),
 			}),
 			WebTools: vue.defineComponent({
 				name: "WebTools",
 				props: { web: Boolean, research: Boolean, inWorkspace: Boolean, disabled: Boolean },
 				emits: ["update:web", "update:research"],
-				setup: (_, { emit }) => () =>
-					vue.h("div", { "data-stub": "web-tools" }, [
-						vue.h("button", { type: "button", "data-wt": "web", onClick: () => emit("update:web", true) }),
-						vue.h("button", { type: "button", "data-wt": "research", onClick: () => emit("update:research", true) }),
-					]),
+				setup:
+					(props, { emit }) =>
+					() =>
+						vue.h("div", { "data-stub": "web-tools", "data-web": String(Boolean(props.web)), "data-research": String(Boolean(props.research)) }, [
+							vue.h("button", { type: "button", "data-wt": "web", onClick: () => emit("update:web", true) }),
+							vue.h("button", { type: "button", "data-wt": "research", onClick: () => emit("update:research", true) }),
+						]),
 			}),
 			WorkspacePicker: vue.defineComponent({
 				name: "WorkspacePicker",
 				props: { modelValue: String },
 				emits: ["update:modelValue"],
-				setup: (_, { emit }) => () =>
-					vue.h("button", { type: "button", "data-stub": "workspace-picker", onClick: () => emit("update:modelValue", "ws-1") }),
+				setup:
+					(_, { emit }) =>
+					() =>
+						vue.h("button", { type: "button", "data-stub": "workspace-picker", onClick: () => emit("update:modelValue", "ws-1") }),
 			}),
 		},
 		transcriptMocks: {
@@ -672,7 +709,11 @@ describe("ChatView", () => {
 		stopPostMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));
 	});
 
+	const origAnimateDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+
 	afterEach(() => {
+		if (origAnimateDescriptor) Object.defineProperty(Element.prototype, "animate", origAnimateDescriptor);
+		else Reflect.deleteProperty(Element.prototype, "animate");
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
 		document.body.innerHTML = "";
@@ -718,9 +759,9 @@ describe("ChatView", () => {
 		await nextTick();
 
 		// Mock area bounding rect so isInside() returns true for y in [20, 40].
-		const areaEl = wrapper.get<HTMLElement>(".relative.min-h-0.flex-1").element;
-		areaEl.getBoundingClientRect = () =>
-			({ top: 0, bottom: 500, left: 0, right: 800, width: 800, height: 500, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+		const areaEl = wrapper.get<HTMLElement>("[data-stub='ToolContext']").element.parentElement;
+		if (!areaEl) throw new Error("Expected chat area container");
+		areaEl.getBoundingClientRect = () => ({ top: 0, bottom: 500, left: 0, right: 800, width: 800, height: 500, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
 
 		expect(chatControl.resumeStream).toHaveBeenCalledTimes(1);
 		expect(notesState.load).toHaveBeenCalledTimes(1);
@@ -855,9 +896,13 @@ describe("ChatView", () => {
 
 		// Exercise composer controls (WebTools, WorkspacePicker, ModelSelector).
 		await wrapper.get("[data-wt='web']").trigger("click");
+		expect(wrapper.get("[data-stub='web-tools']").attributes("data-web")).toBe("true");
 		await wrapper.get("[data-wt='research']").trigger("click");
+		expect(wrapper.get("[data-stub='web-tools']").attributes("data-research")).toBe("true");
 		await wrapper.get("[data-stub='workspace-picker']").trigger("click");
+		expect(workspaceState.chosen.value).toBe("ws-1");
 		await wrapper.get("[data-stub='model-selector']").trigger("click");
+		expect(wrapper.get("[data-stub='model-selector']").attributes("data-model")).toBe("claude-sonnet");
 
 		// SkillMenu hover/choose + SkillChip remove.
 		skillPickerState.open.value = true;
@@ -872,9 +917,7 @@ describe("ChatView", () => {
 		expect(skillPickerState.remove).toHaveBeenCalledWith("writer");
 
 		// Upload refusal with server error message -> refusalOf + giveBack.
-		fetchMock.mockResolvedValueOnce(
-			new Response(JSON.stringify({ error: "File too large" }), { status: 413, headers: { "Content-Type": "application/json" } }),
-		);
+		fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "File too large" }), { status: 413, headers: { "Content-Type": "application/json" } }));
 		await wrapper.get("[data-act='submit-file']").trigger("click");
 		await flushPromises();
 		expect(wrapper.text()).toContain("File too large");
@@ -937,9 +980,7 @@ describe("ChatView", () => {
 		expect(postRes.status).toBe(200);
 
 		vi.useFakeTimers();
-		fetchMock
-			.mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
-			.mockResolvedValueOnce(new Response("ok", { status: 200 }));
+		fetchMock.mockResolvedValueOnce(new Response("bad gateway", { status: 502 })).mockResolvedValueOnce(new Response("ok", { status: 200 }));
 		const retryPromise = opts.transport.options.fetch("/api/chat/stream");
 		await vi.advanceTimersByTimeAsync(600);
 		expect((await retryPromise).status).toBe(200);
@@ -950,14 +991,14 @@ describe("ChatView", () => {
 		fetchMock.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(new Response("ok"));
 		const reconnecting = opts.transport.options.fetch("/api/chat/stream");
 		await vi.advanceTimersByTimeAsync(400);
-		expect(wrapper.html()).not.toContain("reach the server");
+		expect(wrapper.text()).not.toContain("reach the server");
 		await vi.advanceTimersByTimeAsync(200);
-		expect(wrapper.html()).toContain("Can’t reach the server. Trying again");
+		expect(wrapper.text()).toContain("Can’t reach the server");
 		await vi.advanceTimersByTimeAsync(1_000);
 		await reconnecting;
 		vi.useRealTimers();
 		await nextTick();
-		expect(wrapper.html()).not.toContain("reach the server");
+		expect(wrapper.text()).not.toContain("reach the server");
 
 		const ac = new AbortController();
 		ac.abort();
@@ -969,8 +1010,7 @@ describe("ChatView", () => {
 		opts.onData?.({ type: THREAD_CHANGED, data: { unsent: true } });
 		chatControl.status.value = "streaming";
 		thinkingState.thinking.value = true;
-		await nextTick();
-		await flushPromises();
+		await vi.waitFor(() => expect(wrapper.find("[data-stub='loader']").exists()).toBe(true));
 
 		// Exercise endsInSteps variants while thinking is true on assistant message, plus thinkingAlone on user message.
 		const stepCases: UIMessage["parts"][] = [
@@ -984,6 +1024,7 @@ describe("ChatView", () => {
 		for (const parts of stepCases) {
 			chatControl.messages.value = [userMsg("u-res", "Research this"), assistantMsg("a-step", parts)];
 			await nextTick();
+			expect(wrapper.find("[data-stub='loader']").exists()).toBe(true);
 		}
 		chatControl.messages.value = [userMsg("u-alone", "Waiting for reply")];
 		await nextTick();
@@ -1078,6 +1119,7 @@ describe("ChatView", () => {
 
 		// Emit update:editing on PromptInputQueue.
 		await wrapper.get("[data-stub='prompt-input-queue']").trigger("click");
+		expect(wrapper.get("[data-stub='prompt-input-queue']").attributes("data-editing")).toBe("q1");
 
 		// Transition landing -> conversation triggers watch(landing), settleFooter, and pinInPlace.
 		chatControl.messages.value = [userMsg("u1", "Hello")];

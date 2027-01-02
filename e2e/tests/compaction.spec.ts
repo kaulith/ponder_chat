@@ -61,11 +61,17 @@ test("a long chat is summarized, and the summary is used again", async ({ page, 
 	// The compaction is in the reply's trace, with its outcome and no summary text (server/tracing/).
 	const [{ run_id: runId }] = await db`select run_id from thread_runs r join threads t on t.id = r.thread_id where t.owner = ${person.id}`;
 	let root: ReceivedSpan | undefined;
-	await expect.poll(async () => (root = (await fake.spans()).spans.find((span) => span.name === "invoke_agent ponder" && span.attributes["workflow.run.id"] === runId)), { timeout: 15_000 }).toBeTruthy();
+	await expect
+		.poll(async () => (root = (await fake.spans()).spans.find((span) => span.name === "invoke_agent ponder" && span.attributes["workflow.run.id"] === runId)), { timeout: 15_000 })
+		.toBeTruthy();
 	const { spans, exports } = await fake.spans();
 	const compaction = spans.find((span) => span.traceId === root!.traceId && span.name === "compaction.run");
 	expect(compaction?.attributes["ponder.outcome"]).toBe("compacted");
-	expect(spans.some((span) => span.traceId === root!.traceId && span.name === "chat deepseek/deepseek-v4.1-flash"), "the summarizer's call").toBe(true);
+	expect(
+		spans.some((span) => span.traceId === root!.traceId && span.name === "chat deepseek/deepseek-v4.1-flash"),
+		"the summarizer's call",
+	).toBe(true);
+	expect(exports.length).toBeGreaterThan(0);
 	for (const body of exports) expect(body).not.toContain("SUMMARY-SUM");
 
 	// The summary is charged, and is not a reply.
@@ -150,7 +156,9 @@ test("a reply whose tool calls grow too long is summarized between its steps", a
 
 test("an image counts as an image, not by its size: a large one is neither refused nor summarized", async ({ page, fake }) => {
 	// Noise does not compress: about 1 MB, which counted as text would be over 500,000 tokens.
-	const png = await sharp({ create: { width: 640, height: 640, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 80 } } }).png().toBuffer();
+	const png = await sharp({ create: { width: 640, height: 640, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 80 } } })
+		.png()
+		.toBuffer();
 	expect(png.length).toBeGreaterThan(400_000);
 	await fake.summary({ match: "IMAGE-M1", text: "SUMMARY-IMAGE" });
 	await fake.chat({ match: "IMAGE-M1", steps: [{ text: "IMAGE-DONE: a noisy square." }] });

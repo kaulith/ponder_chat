@@ -61,7 +61,9 @@ const emailOf = (person: Who) => `${who[person]}@example.invalid`;
 /** Workflow's runtime: the turns it started, in order. */
 const workflow = { turns: [] as { runId: string; turn: ChatTurn }[] };
 const replyStream = () =>
-	Object.assign(new ReadableStream<ModelCallStreamPart>({ start: (controller) => controller.close() }), { getTailIndex: async () => -1 }) as WorkflowReadableStream<ModelCallStreamPart>;
+	Object.assign(new ReadableStream<ModelCallStreamPart>({ start: (controller) => controller.close() }), {
+		getTailIndex: async () => -1,
+	}) as WorkflowReadableStream<ModelCallStreamPart>;
 const fakeWorkflow = Layer.succeed(
 	WorkflowRuns.WorkflowRuns,
 	WorkflowRuns.WorkflowRuns.of({
@@ -79,8 +81,7 @@ const fakeWorkflow = Layer.succeed(
 );
 
 /** Runs on the app's runtime, with Replies on the fake Workflow. */
-const run = <A, E>(effect: Effect.Effect<A, E, Services | RepliesService>) =>
-	runPromise(Effect.provide(effect, Layer.fresh(Replies.layer).pipe(Layer.provide(fakeWorkflow))));
+const run = <A, E>(effect: Effect.Effect<A, E, Services | RepliesService>) => runPromise(Effect.provide(effect, Layer.fresh(Replies.layer).pipe(Layer.provide(fakeWorkflow))));
 const database = <A>(work: (sql: PgClient.PgClient) => Effect.Effect<A, unknown>) => runPromise(PgClient.PgClient.use(work).pipe(Effect.orDie));
 const settings = <A, E>(use: (service: (typeof Settings)["Settings"]["Service"]) => Effect.Effect<A, E>) => runPromise(Settings.Settings.use(use));
 
@@ -177,9 +178,9 @@ describe.skipIf(!base)("admin controls on Schedules", () => {
 		await dispose();
 	});
 
-	it("has Schedules on, and 10 a person, until an admin changes them", async () => {
+	it("has Schedules on, and the default per-person limit, until an admin changes them", async () => {
 		const found = await settings((service) => service.get);
-		assert.deepInclude(found, { schedulesEnabled: true, maxSchedulesPerUser: 10 });
+		assert.deepInclude(found, { schedulesEnabled: true, maxSchedulesPerUser: Settings.DEFAULT_MAX_SCHEDULES_PER_USER });
 		await settings((service) => service.setSchedulesEnabled(false, "test-admin"));
 		await settings((service) => service.setMaxSchedulesPerUser(3, "test-admin"));
 		assert.deepInclude(await settings((service) => service.get), { schedulesEnabled: false, maxSchedulesPerUser: 3 });
@@ -321,7 +322,6 @@ describe.skipIf(!base)("admin controls on Schedules", () => {
 			await run(Run.startDueSchedules);
 			assert.lengthOf(await runsOf(id), 1);
 			assert.strictEqual(workflow.turns[started]!.turn.functionId, Schedules.SCHEDULED_FUNCTION_ID);
-			assert.strictEqual(Schedules.SCHEDULED_FUNCTION_ID, "scheduled-chat");
 		});
 
 		it("records a scheduled model call under its own function id", async () => {
@@ -352,9 +352,7 @@ describe.skipIf(!base)("admin controls on Schedules", () => {
 
 			const status = await runPromise(Credits.Credits.use((credits) => credits.status(who.bob)));
 			assert.strictEqual(status.used, 10);
-			const replies = await database(
-				(sql) => sql<{ id: string; is_reply: boolean }>`select id, is_reply from charged_runs where "user" = ${who.bob} order by id`,
-			);
+			const replies = await database((sql) => sql<{ id: string; is_reply: boolean }>`select id, is_reply from charged_runs where "user" = ${who.bob} order by id`);
 			assert.deepStrictEqual(
 				replies.map((row) => [row.id, row.is_reply]),
 				[

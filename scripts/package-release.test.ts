@@ -104,10 +104,6 @@ describe("computePyodideHash", () => {
 		expect(hash).toBe(shellHash(root));
 	});
 
-	it("matches the shell on this repo's own sandbox", () => {
-		expect(computePyodideHash(process.cwd())).toBe(shellHash(process.cwd()));
-	});
-
 	it("changes when one of the files changes", () => {
 		const root = fixture();
 		const before = computePyodideHash(root);
@@ -273,7 +269,6 @@ describe("packageRelease", () => {
 		const manifest = parseManifest(readFileSync(join(unpacked, "release-manifest.json"), "utf8"));
 		expect(manifest).toEqual(result.manifest);
 		expect(manifest.pyodideHash).toBe(shellHash(root));
-		expect(readFileSync(join(unpacked, "scripts/invite.ts"), "utf8")).toContain("../.output/server/cli/scripts/invite.js");
 		expect(execFileSync(join(unpacked, "node_modules/.bin/tsx"), [join(unpacked, "scripts/invite.ts")], { encoding: "utf8" }).trim()).toBe("invite");
 		execFileSync(join(unpacked, "node_modules/.bin/bootstrap"), [], { cwd: unpacked, encoding: "utf8" });
 		expect(

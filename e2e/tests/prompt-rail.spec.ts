@@ -138,7 +138,7 @@ test.describe("on a phone", () => {
 		await page.goto(`/?t=${id}`);
 		await expect(chat.messages(page)).toHaveCount(10);
 		// Hidden on a touch screen, and there is no room for marks beside the chat.
-		await expect(rail(page)).toHaveCSS("display", "none");
+		await expect(rail(page)).toBeHidden();
 		await expect(marks(page)).toHaveCount(0);
 	});
 });

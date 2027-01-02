@@ -6,7 +6,7 @@
  * users table is Better Auth's, and other test files make and drop a smaller one of their
  * own at the same time.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -42,6 +42,15 @@ const ana = `Ana-${run}@Example.invalid`;
 const anaId = `test-ana-${run}`;
 
 describe.skipIf(!base)("Invites", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql.literal(schema)} cascade`;
+			}).pipe(Effect.provide(invitesLayer({}))),
+		),
+	);
+
 	it.layer(invitesLayer({ CHAT_ALLOWED_EMAILS: ` ${fromEnv.toUpperCase()} , ` }), { excludeTestServices: true })((it) => {
 		it.effect("migrates twice without a change", () =>
 			Effect.gen(function* () {
@@ -241,13 +250,6 @@ describe.skipIf(!base)("Invites", () => {
 				]);
 				assert.lengthOf(yield* sql`select 1 from workspace_invites where email = ${invitedB}`, 0);
 				assert.lengthOf(yield* sql`select 1 from team_invites where email = ${invitedB}`, 0);
-			}),
-		);
-
-		it.effect("drops the test's schema", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`drop schema ${sql.literal(schema)} cascade`;
 			}),
 		);
 	});

@@ -115,35 +115,19 @@ beforeEach(() => {
 });
 
 describe("web/genui/components", () => {
-	it("renders layout, text, badge, alert, buttons, and col renderers with defaults and values", () => {
-		const stack = mountGenui("Stack", { children: ["one", "two"] });
-		expect(stack.text()).toContain("one");
-
-		const row = mountGenui("Row", { children: ["card"] });
-		expect(row.attributes("data-slot")).toBe("dashboard");
-
+	it("renders layout and text primitives and omits empty Col nodes", () => {
+		expect(mountGenui("Stack", { children: ["one", "two"] }).text()).toContain("one");
+		expect(mountGenui("Row", { children: ["card"] }).attributes("data-slot")).toBe("dashboard");
 		expect(mountGenui("Heading", { text: "Title" }).text()).toBe("Title");
 		expect(mountGenui("Heading", {}).text()).toBe("");
-
 		expect(mountGenui("Text", { text: "Body" }).text()).toBe("Body");
 		expect(mountGenui("Text", {}).text()).toBe("");
-
-		const badge1 = mountGenui("Badge", { label: 42, theme: "green", variant: "solid" });
-		expect(badge1.attributes("data-props")).toContain('"label":"42"');
-		const badge2 = mountGenui("Badge", {});
-		expect(badge2.attributes("data-props")).toContain('"label":""');
-
-		const alert1 = mountGenui("Alert", { title: "Warn", description: "Careful", theme: "red" });
-		expect(alert1.attributes("data-props")).toContain('"title":"Warn"');
-		const alert2 = mountGenui("Alert", {});
-		expect(alert2.attributes("data-props")).toContain('"title":""');
-
-		const buttons = mountGenui("Buttons", { buttons: ["btn"] });
-		expect(buttons.text()).toContain("btn");
-
-		// Col renders nothing
-		const col = mountGenui("Col", { label: "Name", key: "name" });
-		expect(col.html()).toBe("");
+		expect(mountGenui("Badge", { label: 42 }).attributes("data-props")).toContain('"label":"42"');
+		expect(mountGenui("Badge", {}).attributes("data-props")).toContain('"label":""');
+		expect(mountGenui("Alert", { title: "Warn" }).attributes("data-props")).toContain('"title":"Warn"');
+		expect(mountGenui("Alert", {}).attributes("data-props")).toContain('"title":""');
+		expect(mountGenui("Buttons", { buttons: ["btn"] }).text()).toContain("btn");
+		expect(mountGenui("Col", { label: "Name", key: "name" }).html()).toBe("");
 	});
 
 	it("renders Button and triggers action on click while respecting streaming state", async () => {
@@ -191,7 +175,8 @@ describe("web/genui/components", () => {
 			stacked: true,
 			horizontal: false,
 		});
-		expect(bar.find('[data-stub="BarChart"]').attributes("data-props")).toContain('"animationDuration":250');
+		expect(bar.find('[data-stub="BarChart"]').attributes("data-props")).toContain('"title":"Sales"');
+		expect(bar.find('[data-stub="BarChart"]').attributes("data-props")).not.toContain('"animation":false');
 
 		vi.stubGlobal("matchMedia", () => ({ matches: true }));
 		const line = mountGenui("LineChart", { data: "not-an-array" });

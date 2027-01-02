@@ -3,7 +3,7 @@
  * event holds, the pages, the filter by person, and a write that fails without failing
  * the admin's change. The test's events have actors of its own, and the last test deletes them.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,6 +27,15 @@ const ana = `test-ana-${run}`;
 const invited = `invited-${run}@example.invalid`;
 
 describe.skipIf(!url)("AdminEvents", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`delete from admin_events where actor_id = ${admin.id}`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("migrates twice without a change", () =>
 			Effect.gen(function* () {
@@ -80,14 +89,10 @@ describe.skipIf(!url)("AdminEvents", () => {
 				yield* events.record({ actor: admin, action: "grant-credits", target: ana, after: { credits: 1n } });
 				assert.deepStrictEqual(lines.length, 1);
 				assert.match(lines[0]!, new RegExp(`^admin-events: could not record grant-credits by ${admin.email}: `));
-				assert.deepStrictEqual((yield* events.list({ people: [ana], limit: 10 })).map((row) => row.action), ["set-daily-credits"]);
-			}),
-		);
-
-		it.effect("deletes the test's events", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`delete from admin_events where actor_id = ${admin.id}`;
+				assert.deepStrictEqual(
+					(yield* events.list({ people: [ana], limit: 10 })).map((row) => row.action),
+					["set-daily-credits"],
+				);
 			}),
 		);
 	});

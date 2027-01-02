@@ -121,6 +121,15 @@ const layer = Mailer.layer.pipe(
 );
 
 describe.skipIf(!base)("EmailSettings", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql(schema)} cascade`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("sets up an isolated schema and migrates cleanly", () =>
 			Effect.gen(function* () {
@@ -154,10 +163,7 @@ describe.skipIf(!base)("EmailSettings", () => {
 				assert.isTrue(Option.isNone(yield* settings.smtp));
 
 				// Saves valid Outlook credentials with a custom sender name.
-				const saved = yield* settings.saveSmtp(
-					{ provider: "outlook", fromEmail: "Bot@Company.org", password: "secret-pass", senderName: "Acme AI" },
-					"admin-1",
-				);
+				const saved = yield* settings.saveSmtp({ provider: "outlook", fromEmail: "Bot@Company.org", password: "secret-pass", senderName: "Acme AI" }, "admin-1");
 				assert.strictEqual(saved.source, "smtp");
 				assert.strictEqual(saved.smtp?.provider, "outlook");
 				assert.strictEqual(saved.smtp?.host, "smtp.office365.com");
@@ -191,13 +197,6 @@ describe.skipIf(!base)("EmailSettings", () => {
 				assert.deepStrictEqual(removed.removed, Option.some({ provider: "outlook", fromEmail: "bot@company.org" }));
 				assert.strictEqual(removed.status.source, "none");
 				assert.isNull(removed.status.smtp);
-			}),
-		);
-
-		it.effect("drops the test schema", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`drop schema if exists ${sql(schema)} cascade`;
 			}),
 		);
 	});

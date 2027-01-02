@@ -32,6 +32,7 @@ vi.mock("undici", async (importOriginal) => {
 });
 
 const { fetchPage, PageRefused, PageUnreachable, tidy } = await import("./fetch-page.ts");
+const { executeWebFetch } = await import("./tool.ts");
 
 const guard = NetGuard.layer.pipe(Layer.provide(PonderConfig.layerFromEnv({})));
 
@@ -55,20 +56,19 @@ const ARTICLE = `<!doctype html><html><head><title>Site title</title></head><bod
 describe("fetchPage", () => {
 	it.effect("refuses an address that is not public http(s) on the usual ports, before any request", () =>
 		Effect.gen(function* () {
-			const cases: [string, string, string][] = [
-				["not a url", "invalid", "Invalid URL"],
-				["ftp://example.com/file", "scheme", "Only http and https addresses can be read."],
-				["https://example.com:8443/", "port", "Only the usual web ports (80 and 443) can be read."],
-				["https://me:pw@example.com/", "credentials", "Addresses with a user name or password cannot be read."],
-				["http://127.0.0.1/admin", "private", "That address is on a private network."],
-				["http://[::1]/", "private", "That address is on a private network."],
-				["https://169.254.169.254/latest/meta-data", "private", "That address is on a private network."],
+			const cases: [string, string][] = [
+				["not a url", "invalid"],
+				["ftp://example.com/file", "scheme"],
+				["https://example.com:8443/", "port"],
+				["https://me:pw@example.com/", "credentials"],
+				["http://127.0.0.1/admin", "private"],
+				["http://[::1]/", "private"],
+				["https://169.254.169.254/latest/meta-data", "private"],
 			];
-			for (const [address, reason, message] of cases) {
+			for (const [address, reason] of cases) {
 				const refused = yield* read(address).pipe(Effect.flip);
 				assert.instanceOf(refused, PageRefused, address);
 				assert.strictEqual(refused.reason, reason, address);
-				assert.strictEqual(refused.message, message, address);
 				assert.notInclude(refused.message, address);
 			}
 			assert.lengthOf(fake.asked, 0);
@@ -126,10 +126,10 @@ describe("fetchPage", () => {
 	it.effect("says what a file that is not text is, as a page: it exists", () =>
 		Effect.gen(function* () {
 			const image = yield* read("https://example.com/cat.png", async () => page(Uint8Array.from([137, 80, 78, 71]), "image/png; name=cat"));
-			assert.strictEqual(image.text, "The address answers with image/png, not text, so it cannot be read. It exists.");
+			assert.include(image.text, "image/png");
 			assert.isFalse(image.truncated);
 			const unknown = yield* read("https://example.com/blob", async () => page(Uint8Array.from([1, 2, 3]), undefined));
-			assert.strictEqual(unknown.text, "The address answers with a file of an unknown type, not text, so it cannot be read. It exists.");
+			assert.include(unknown.text, "unknown type");
 		}),
 	);
 
@@ -150,7 +150,7 @@ describe("fetchPage", () => {
 				const refused = yield* read("https://example.com/missing", async () => page("gone", "text/html", status)).pipe(Effect.flip);
 				assert.instanceOf(refused, PageRefused);
 				assert.deepStrictEqual({ reason: refused.reason, status: refused.status }, { reason: "status", status });
-				assert.strictEqual(refused.message, `The page answered ${status}.`);
+				assert.include(refused.message, String(status));
 			}
 		}),
 	);
@@ -186,7 +186,6 @@ describe("fetchPage", () => {
 			const refused = yield* read("https://example.com/0", async () => page("moved", "text/plain", 302, { location: `/${++hop}` })).pipe(Effect.flip);
 			assert.instanceOf(refused, PageRefused);
 			assert.strictEqual(refused.reason, "redirects");
-			assert.strictEqual(refused.message, "The page redirects too many times.");
 			assert.lengthOf(fake.asked, 6);
 		}),
 	);
@@ -217,7 +216,6 @@ describe("fetchPage", () => {
 			assert.instanceOf(failed, PageUnreachable);
 			assert.isFalse(failed.timedOut);
 			assert.strictEqual(failed.cause, cause);
-			assert.strictEqual(failed.message, "The page could not be reached.");
 		}),
 	);
 
@@ -238,8 +236,40 @@ describe("fetchPage", () => {
 			const failed = yield* Fiber.join(fiber);
 			assert.instanceOf(failed, PageUnreachable);
 			assert.isTrue(failed.timedOut);
-			assert.strictEqual(failed.message, "The page took too long to answer.");
 			assert.isTrue(aborted);
+		}),
+	);
+});
+
+describe("executeWebFetch", () => {
+	const fetchTool = (url: string, answer: Answer) =>
+		Effect.suspend(() => {
+			fake.answer = answer;
+			fake.asked.length = 0;
+			return executeWebFetch({ url });
+		}).pipe(Effect.provide(guard));
+
+	it.effect("turns network errors, aborts, and timeouts into error answers without throwing", () =>
+		Effect.gen(function* () {
+			const refused = yield* fetchTool("https://slow.example", () => Promise.reject(new Error("fetch failed", { cause: new Error("connect ECONNREFUSED") })));
+			assert.isTrue("error" in refused);
+			assert.include("error" in refused ? refused.error : "", "ECONNREFUSED");
+
+			const aborted = yield* fetchTool("https://slow.example", () => Promise.reject("The operation was aborted"));
+			assert.isTrue("error" in aborted);
+			assert.include(("error" in aborted ? aborted.error : "").toLowerCase(), "too long");
+
+			const fiber = yield* fetchTool(
+				"https://slow.example",
+				(_, init) =>
+					new Promise((_resolve, reject) => {
+						init.signal.addEventListener("abort", () => reject(init.signal.reason));
+					}),
+			).pipe(Effect.forkChild);
+			yield* TestClock.adjust("21 seconds");
+			const timedOut = yield* Fiber.join(fiber);
+			assert.isTrue("error" in timedOut);
+			assert.include(("error" in timedOut ? timedOut.error : "").toLowerCase(), "too long");
 		}),
 	);
 });

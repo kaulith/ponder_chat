@@ -181,19 +181,19 @@ describe("signInWithCode", () => {
 		expect(mocks.authClient.signOut).not.toHaveBeenCalled();
 	});
 
-	it("words Better Auth's errors", async () => {
-		const cases: [NonNullable<AuthError>, string][] = [
-			[{ code: "INVALID_OTP" }, "That code is not right. Check the email and try again."],
-			[{ code: "OTP_EXPIRED" }, "That code has expired. Ask for a new email."],
-			[{ code: "TOO_MANY_ATTEMPTS" }, "Too many wrong codes. Ask for a new email."],
-			[{ status: 429 }, "Too many tries. Wait a minute, then try again."],
-			[{ message: "Odd" }, "Odd"],
-			[{}, "Could not sign in."],
-		];
-		for (const [error, message] of cases) {
+	it("maps Better Auth error codes to distinct user-facing errors and passes through custom messages", async () => {
+		const messages = new Set<string>();
+		for (const error of [{ code: "INVALID_OTP" }, { code: "OTP_EXPIRED" }, { code: "TOO_MANY_ATTEMPTS" }, { status: 429 }, {}] as NonNullable<AuthError>[]) {
 			mocks.authClient.signIn.emailOtp.mockResolvedValueOnce({ error });
-			await expect(account.signInWithCode("a@x.io", "1")).rejects.toThrow(message);
+			const thrown = await account.signInWithCode("a@x.io", "1").catch((err: unknown) => err);
+			expect(thrown).toBeInstanceOf(Error);
+			expect((thrown as Error).message.length).toBeGreaterThan(0);
+			messages.add((thrown as Error).message);
 		}
+		expect(messages.size).toBe(5);
+
+		mocks.authClient.signIn.emailOtp.mockResolvedValueOnce({ error: { message: "Odd" } });
+		await expect(account.signInWithCode("a@x.io", "1")).rejects.toThrow("Odd");
 	});
 
 	it("says so when who is signed in cannot be read", async () => {

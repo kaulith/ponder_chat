@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 import { handOver } from "./first-message";
 import type { WorkspaceSummary } from "./store";
 
@@ -26,7 +25,7 @@ vi.mock("./store", () => ({
 	loadWorkspaces: (...args: unknown[]) => loadWorkspacesMock(...args),
 }));
 
-import { useChatWorkspace, WorkspacePicker } from "./chat-workspace";
+import { useChatWorkspace } from "./chat-workspace";
 
 function makeSummary(id: string): WorkspaceSummary {
 	return {
@@ -51,16 +50,15 @@ beforeEach(() => {
 });
 
 describe("web/workspaces/chat-workspace", () => {
-	it("exports WorkspacePicker and handles a new pickable chat that locks once started or saved", async () => {
-		const wrapper = mount(defineComponent({ setup: () => () => h(WorkspacePicker) }));
-		await flushPromises();
-		expect(wrapper.text()).toBe("picker");
-		wrapper.unmount();
-
+	it("handles a new pickable chat that locks once started or saved", async () => {
 		const savedId = ref<string | undefined>(undefined);
 		const started = ref(false);
 
-		const chat = useChatWorkspace("t-new", () => savedId.value, () => started.value);
+		const chat = useChatWorkspace(
+			"t-new",
+			() => savedId.value,
+			() => started.value,
+		);
 		expect(chat.firstMessage).toBeUndefined();
 		expect(chat.chosen.value).toBeNull();
 		expect(chat.locked.value).toBe(false);
@@ -100,7 +98,11 @@ describe("web/workspaces/chat-workspace", () => {
 			web: { web: "off" },
 		});
 
-		const chat = useChatWorkspace("t-handover", () => undefined, () => false);
+		const chat = useChatWorkspace(
+			"t-handover",
+			() => undefined,
+			() => false,
+		);
 		expect(chat.firstMessage?.text).toBe("Hello");
 		expect(chat.chosen.value).toBe("w1");
 		expect(chat.locked.value).toBe(true);

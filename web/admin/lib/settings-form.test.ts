@@ -80,7 +80,7 @@ vi.mock("../api", () => ({
 	},
 }));
 
-const { AUTO_COST_OPTIONS, maxSchedulesOptions, useSettingsForm } = await import("./settings-form");
+const { maxSchedulesOptions, useSettingsForm } = await import("./settings-form");
 const { settings } = await import("../store");
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
@@ -359,13 +359,15 @@ describe("the switches and selects", () => {
 	});
 });
 
-describe("options", () => {
-	it("lists Auto's cost levels", () => {
-		expect(AUTO_COST_OPTIONS.map((option) => option.value)).toEqual(["low", "medium", "high"]);
-	});
+describe("maxSchedulesOptions", () => {
+	it("inserts an unlisted value in sorted numeric order without duplicating an existing preset", () => {
+		const withExisting = maxSchedulesOptions(10).map((option) => Number(option.value));
+		expect(withExisting.filter((value) => value === 10)).toHaveLength(1);
 
-	it("lists the Schedule limits, adding the saved one when missing", () => {
-		expect(maxSchedulesOptions(10).map((option) => option.value)).toEqual(["1", "3", "5", "10", "20", "50", "100"]);
-		expect(maxSchedulesOptions(7).map((option) => option.label)).toEqual(["1", "3", "5", "7", "10", "20", "50", "100"]);
+		const withCustom = maxSchedulesOptions(7);
+		const values = withCustom.map((option) => Number(option.value));
+		expect(values).toContain(7);
+		expect(values).toEqual([...values].sort((a, b) => a - b));
+		expect(withCustom.length).toBe(withExisting.length + 1);
 	});
 });

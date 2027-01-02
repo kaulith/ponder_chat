@@ -1,15 +1,32 @@
 /**
  * The boundaries between Promise code and the runtime: route() for Hono, runStep() for
- * workflow steps. No database: the effects here need no service.
+ * workflow steps, and runMain() for scripts. No database: the effects here need no service.
  */
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Schema from "effect/Schema";
 import { Hono } from "hono";
+import { vi } from "vitest";
 import { FatalError, RetryableError } from "workflow";
-import { route } from "./route.ts";
-import { dispose } from "./runtime.ts";
-import { runStep } from "./step.ts";
+
+const state = vi.hoisted(() => ({ current: undefined as ManagedRuntime.ManagedRuntime<never, never> | undefined, disposed: 0 }));
+
+vi.mock("./runtime.ts", () => ({
+	runtime: () => (state.current ??= ManagedRuntime.make(Layer.empty)),
+	dispose: async () => {
+		const active = state.current;
+		state.current = undefined;
+		if (active) await active.dispose();
+		state.disposed++;
+	},
+}));
+
+const { runMain } = await import("./main.ts");
+const { route } = await import("./route.ts");
+const { dispose } = await import("./runtime.ts");
+const { runStep } = await import("./step.ts");
 
 class ThreadGone extends Schema.TaggedError<ThreadGone>()("ThreadGone", { threadId: Schema.String }) {
 	override get message() {
@@ -19,6 +36,38 @@ class ThreadGone extends Schema.TaggedError<ThreadGone>()("ThreadGone", { thread
 class RateLimited extends Schema.TaggedError<RateLimited>()("RateLimited", { afterMs: Schema.Number }) {}
 
 afterAll(() => dispose());
+
+describe("runMain", () => {
+	it("runs the effect, returns its value, and disposes the runtime", async () => {
+		const before = state.disposed;
+		let ran = false;
+		const result = await runMain(
+			Effect.sync(() => {
+				ran = true;
+				return 42;
+			}),
+		);
+		assert.isTrue(ran);
+		assert.strictEqual(result, 42);
+		assert.strictEqual(state.disposed, before + 1);
+	});
+
+	it("prints a failure, sets exit code 1, and disposes the runtime", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const beforeCode = process.exitCode;
+		const beforeDisposed = state.disposed;
+		try {
+			const result = await runMain(Effect.fail(new Error("boom")));
+			assert.isUndefined(result);
+			assert.strictEqual(process.exitCode, 1);
+			assert.include(String(errors.mock.calls[0]?.[0]), "boom");
+			assert.strictEqual(state.disposed, beforeDisposed + 1);
+		} finally {
+			process.exitCode = beforeCode;
+			errors.mockRestore();
+		}
+	});
+});
 
 describe("runStep", () => {
 	it("gives the effect's value", async () => {
@@ -56,7 +105,12 @@ describe("route", () => {
 	const app = new Hono();
 	let reachedOnError: unknown;
 	const unmapped = new RateLimited({ afterMs: 1 });
-	app.get("/ok", (c) => route(c, Effect.sync(() => c.text("ok"))));
+	app.get("/ok", (c) =>
+		route(
+			c,
+			Effect.sync(() => c.text("ok")),
+		),
+	);
 	app.get("/gone", (c) =>
 		route(c, Effect.fail(new ThreadGone({ threadId: "t1" })) as Effect.Effect<Response, ThreadGone | RateLimited>, {
 			ThreadGone: (_, c) => c.json({ error: "Not found" }, 404),

@@ -36,8 +36,20 @@ const Teams = await import("../../teams/Teams.ts");
 const Settings = await import("../../settings/Settings.ts");
 const Documents = await import("./Documents.ts");
 const { workspacesApi } = await import("../routes.ts");
-const { runSourceTool } = await import("./source-tools.ts");
+const { runSourceTool, sourceToolSpec } = await import("./source-tools.ts");
 const { workspaceTurn } = await import("./turn.ts");
+
+afterAll(() => rag.close());
+
+describe("sourceToolSpec", () => {
+	it("requires a string question and forbids extra properties on ask_sources", () => {
+		const spec = sourceToolSpec("ask_sources");
+		const question = (spec.inputSchema.properties as { question: { type: string } }).question;
+		assert.strictEqual(question.type, "string");
+		assert.deepEqual(spec.inputSchema.required, ["question"]);
+		assert.strictEqual(spec.inputSchema.additionalProperties, false);
+	});
+});
 
 const who = { ana: `ana-${tag}`, bob: `bob-${tag}`, cy: `cy-${tag}`, dan: `dan-${tag}` } as const;
 type Who = keyof typeof who;
@@ -123,7 +135,6 @@ describe.skipIf(!base)("workspace documents, read by RAG Max", () => {
 	afterAll(async () => {
 		await database((sql) => sql.unsafe(`drop schema if exists ${schema} cascade`));
 		await dispose();
-		await rag.close();
 	});
 
 	it("an upload goes to RAG Max as a source of the workspace's knowledge base, and is Reading at once", async () => {

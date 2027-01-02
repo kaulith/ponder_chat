@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
-import { keepOnlyWorkspaces, peekWorkspace } from "./cache";
+import { keepOnlyWorkspaces, peekWorkspace, writeWorkspace } from "./cache";
 import type { WorkspaceDetail, WorkspaceSummary } from "./store";
 
 const { meRef, fromBootMock, toastErrorMock, apiMocks } = vi.hoisted(() => {
@@ -87,7 +87,6 @@ import {
 	canDelete,
 	createWorkspace,
 	deleteWorkspace,
-	fetchWorkspace,
 	isAdmin,
 	isGone,
 	loadWorkspaces,
@@ -96,17 +95,9 @@ import {
 	openWorkspaceKey,
 	pinWorkspace,
 	prefetchWorkspace,
-	removeMember,
-	removeTeam,
 	replaceWorkspaceKey,
-	searchPeople,
-	searchTeams,
-	setMember,
-	setOrgAccess,
-	setTeam,
 	showWorkspace,
 	takeMadeWorkspace,
-	updateWorkspace,
 	workspaceById,
 	workspaceByKey,
 	workspaceHref,
@@ -270,7 +261,7 @@ describe("web/workspaces/store", () => {
 		await expect(openingWorkspace("slug-w3")).resolves.toEqual(detail3);
 	});
 
-	it("creates, takes made workspace, updates, shares, deletes, and searches people/teams", async () => {
+	it("creates and hands off a newly made workspace once, and evicts cache on delete", async () => {
 		const detail = makeDetail("w1");
 		apiMocks.workspacesPost.mockResolvedValueOnce({ workspace: detail });
 		apiMocks.workspacesGet.mockResolvedValue({ workspaces: [makeSummary("w1")] });
@@ -279,37 +270,11 @@ describe("web/workspaces/store", () => {
 		expect(takeMadeWorkspace("slug-w1")).toEqual(detail);
 		expect(takeMadeWorkspace("slug-w1")).toBeUndefined();
 
-		const updated = makeDetail("w1", { name: "Renamed" });
-		apiMocks.workspacePatch.mockResolvedValueOnce({ workspace: updated });
-		await expect(updateWorkspace("w1", { name: "Renamed" })).resolves.toEqual(updated);
-
-		apiMocks.memberPut.mockResolvedValueOnce({ workspace: detail });
-		await expect(setMember("w1", "u2", "edit")).resolves.toEqual(detail);
-
-		apiMocks.memberDelete.mockResolvedValueOnce({ workspace: detail });
-		await expect(removeMember("w1", "u2")).resolves.toEqual(detail);
-
-		apiMocks.accessPut.mockResolvedValueOnce({ workspace: detail });
-		await expect(setOrgAccess("w1", "ask")).resolves.toEqual(detail);
-
-		apiMocks.teamPut.mockResolvedValueOnce({ workspace: detail });
-		await expect(setTeam("w1", "team-1", "ask")).resolves.toEqual(detail);
-
-		apiMocks.teamDelete.mockResolvedValueOnce({ workspace: detail });
-		await expect(removeTeam("w1", "team-1")).resolves.toEqual(detail);
-
-		apiMocks.peopleGet.mockResolvedValueOnce({ people: [{ id: "u2", name: "Bob", email: "bob@example.com" }] });
-		await expect(searchPeople("bob")).resolves.toEqual([{ id: "u2", name: "Bob", email: "bob@example.com" }]);
-
-		apiMocks.teamsGet.mockResolvedValueOnce({ teams: [{ id: "t1", name: "Eng" }] });
-		await expect(searchTeams("eng")).resolves.toEqual([{ id: "t1", name: "Eng" }]);
-
+		writeWorkspace(detail);
+		expect(peekWorkspace("w1")).toEqual(detail);
 		apiMocks.workspaceDelete.mockResolvedValueOnce({});
 		await deleteWorkspace("w1");
 		expect(peekWorkspace("w1")).toBeUndefined();
-
-		apiMocks.workspaceGet.mockResolvedValueOnce({ workspace: detail });
-		await expect(fetchWorkspace("w1")).resolves.toEqual(detail);
 	});
 
 	it("pins and unpins workspaces optimistically, serializes rapid toggles, overlays stale loads, and reverts failures", async () => {

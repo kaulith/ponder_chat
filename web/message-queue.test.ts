@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
-import { closeOpenCalls, useMessageQueue, waitingOnPerson, type Queued } from "./message-queue";
+import { useMessageQueue, waitingOnPerson, type Queued } from "./message-queue";
 
 let threadCount = 0;
 const item = (id: string, fields: Partial<Queued> = {}): Queued => ({ id, text: id, files: [], skills: [], citations: [], web: { web: "off" }, ...fields });
@@ -159,9 +159,5 @@ describe("waitingOnPerson", () => {
 		expect(waitingOnPerson([assistant([{ type: "text", text: "hi" }])])).toBe(false);
 		expect(waitingOnPerson([assistant([{ type: "tool-web_search", state: "input-available" }])])).toBe(false);
 		expect(waitingOnPerson([assistant([{ type: "tool-ask_user", state: "output-available" }])])).toBe(false);
-	});
-
-	it("re-exports closeOpenCalls", () => {
-		expect(typeof closeOpenCalls).toBe("function");
 	});
 });

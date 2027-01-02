@@ -1,4 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
+import { DEFAULT_APP_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import { expect, invite, randomIp, signIn, test, uniqueEmail } from "../fixtures.ts";
 import { MICROSOFT_CLIENT_SECRET } from "../microsoft/server.ts";
@@ -125,7 +126,6 @@ test("an admin sets up Microsoft in Settings, and an invited person signs in wit
 		await page.getByRole("button", { name: "More actions" }).click();
 		await page.getByRole("menuitem", { name: "Unlink Microsoft account" }).click();
 		await page.getByRole("button", { name: "Unlink", exact: true }).click();
-		await expect(page.getByText("Microsoft account", { exact: false }).first()).toBeVisible();
 		await expect.poll(async () => (await db`select 1 from accounts where "userId" = ${id}`).length).toBe(0);
 		await page.getByRole("button", { name: "More actions" }).click();
 		await expect(page.getByRole("menuitem", { name: "Sign out everywhere" })).toBeVisible();
@@ -190,7 +190,7 @@ test("a person who was not invited, or who cancels, comes back to the sign-in pa
 		const { context, page: theirs } = await visitor(browser);
 
 		await signInAtMicrosoft(theirs, person("not invited"));
-		await expect(theirs.getByText("This email is not invited to Ponder Chat.")).toBeVisible();
+		await expect(theirs.getByText(`This email is not invited to ${DEFAULT_APP_NAME}.`)).toBeVisible();
 		// Shown once: the address is clean again, so a reload does not say it twice.
 		expect(new URL(theirs.url()).search).toBe("");
 

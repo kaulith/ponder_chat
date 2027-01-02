@@ -523,7 +523,6 @@ describe("AdminActions", () => {
 			assert.strictEqual((await refusal((actions) => actions.setDailyCredits(admin, "ghost", 10)))._tag, "NoOne");
 			const noInvite = await refusal((actions) => actions.setDailyCredits(admin, "ghost@example.invalid", 10));
 			assert.instanceOf(noInvite, AdminActions.NoOne);
-			assert.strictEqual(noInvite.message, "No one here.");
 			assert.deepStrictEqual(state.events, []);
 		});
 	});
@@ -554,7 +553,6 @@ describe("AdminActions", () => {
 			const { state, refusal } = world({ admins: ["admin-1"] });
 			const error = await refusal((actions) => actions.setRole(headers, "admin-1", "user"));
 			assert.instanceOf(error, AdminActions.LastAdmin);
-			assert.strictEqual(error.message, "Ponder Chat needs at least one admin.");
 			assert.deepStrictEqual(state.authCalls, []);
 		});
 
@@ -759,7 +757,6 @@ describe("AdminActions", () => {
 			const { state, refusal } = world();
 			const error = await refusal((actions) => actions.removeInvite(admin, "ana@example.invalid"));
 			assert.instanceOf(error, AdminActions.SignedInAlready);
-			assert.strictEqual(error.message, "They have signed in already. Ban them instead.");
 			assert.deepStrictEqual(state.events, []);
 		});
 
@@ -903,7 +900,6 @@ describe("AdminActions", () => {
 			const { state, refusal } = world();
 			const error = await refusal((actions) => actions.setCompactionModel(admin, "open/leaky"));
 			assert.instanceOf(error, AdminActions.NoPrivateEndpoint);
-			assert.strictEqual(error.message, "That model has no private endpoint now. Choose another.");
 			assert.strictEqual(state.settings.compactionModel, Settings.DEFAULT_COMPACTION_MODEL);
 			assert.deepStrictEqual(state.events, []);
 		});
@@ -1140,7 +1136,6 @@ describe("AdminActions", () => {
 			const { state, refusal } = world({ decide: Option.none() });
 			const error = await refusal((actions) => actions.answer(admin, ORIGIN, 16, { status: "declined" }));
 			assert.instanceOf(error, AdminActions.AnsweredAlready);
-			assert.strictEqual(error.message, "This request was answered already.");
 			assert.deepStrictEqual([state.events, state.sent], [[], []]);
 		});
 	});

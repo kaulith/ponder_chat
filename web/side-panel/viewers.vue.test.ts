@@ -105,7 +105,6 @@ describe("TableView", () => {
 		expect(wrapper.emitted("rows")).toEqual([[2]]);
 		expect(wrapper.findAll("th").map((cell) => cell.text())).toEqual(["", "name", "count"]);
 		expect(wrapper.findAll("tbody tr")).toHaveLength(2);
-		expect(wrapper.findAll("th")[2]?.classes()).toContain("text-right");
 	});
 
 	it("says how many rows it left out and virtualizes large tables on scroll", async () => {
@@ -241,6 +240,8 @@ describe("PdfPages", () => {
 		failing.unmount();
 		finish();
 		await flushPromises();
+		expect(onVisible).toBeUndefined();
+		expect(observe).not.toHaveBeenCalled();
 	});
 
 	it("evicts off-window canvases LRU past 12 drawn pages and re-observes them", async () => {

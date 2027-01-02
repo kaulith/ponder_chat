@@ -36,17 +36,26 @@ const kit = vi.hoisted(() => {
 			defineComponent({
 				name,
 				inheritAttrs: false,
-				setup: (_, { attrs, slots }) => () => {
-					const given = both(attrs);
-					seen.set(name, given);
-					return render(given, slots);
-				},
+				setup:
+					(_, { attrs, slots }) =>
+					() => {
+						const given = both(attrs);
+						seen.set(name, given);
+						return render(given, slots);
+					},
 			});
 		const generic = (name: string) =>
 			component(name, (attrs, slots) =>
 				h(
 					"div",
-					{ ...data(attrs), class: attrs.class, "data-stub": name, "data-route": text(attrs.route), "aria-label": text(attrs["aria-label"]), onClick: (event: Event) => invoke(attrs.onClick, event) },
+					{
+						...data(attrs),
+						class: attrs.class,
+						"data-stub": name,
+						"data-route": text(attrs.route),
+						"aria-label": text(attrs["aria-label"]),
+						onClick: (event: Event) => invoke(attrs.onClick, event),
+					},
 					[...texts(attrs), ...list(attrs.items).map((item) => h("span", { "data-item": "" }, text(item.label))), ...all(slots)],
 				),
 			);
@@ -111,7 +120,13 @@ const kit = vi.hoisted(() => {
 				action ? h("button", { "data-action": "primary", onClick: () => invoke(action.onClick) }, text(action.label)) : null,
 			]);
 		});
-		const ListRows = component("ListRows", (attrs, slots) => h("div", { "data-stub": "ListRows" }, list(attrs.items).flatMap((item) => slots.default?.({ item }) ?? [])));
+		const ListRows = component("ListRows", (attrs, slots) =>
+			h(
+				"div",
+				{ "data-stub": "ListRows" },
+				list(attrs.items).flatMap((item) => slots.default?.({ item }) ?? []),
+			),
+		);
 		return {
 			generic,
 			input,
@@ -214,7 +229,16 @@ function workspaceOf(overrides: Partial<OrgWorkspace> = {}): OrgWorkspace {
 function reportOf(overrides: Partial<WorkspacesReport> = {}): WorkspacesReport {
 	return {
 		org: [workspaceOf(), workspaceOf({ id: "w2", slug: "empty", name: "Empty", owner: { id: "", name: "", email: "" }, memberCount: 0, documents: [] })],
-		private: { workspaces: 4, documents: { reading: 0, ready: 9, failed: 1 }, costUsd: 1.5, errors: [{ error: "Encrypted PDF", documents: 1 }, { error: "Too large", documents: 3 }], dashboardCount: 0 },
+		private: {
+			workspaces: 4,
+			documents: { reading: 0, ready: 9, failed: 1 },
+			costUsd: 1.5,
+			errors: [
+				{ error: "Encrypted PDF", documents: 1 },
+				{ error: "Too large", documents: 3 },
+			],
+			dashboardCount: 0,
+		},
 		...overrides,
 	};
 }
@@ -301,7 +325,7 @@ describe("Workspaces page", () => {
 		expect(empty?.text()).toContain("Removed account · 0 documents");
 		expect(empty?.text()).toContain("No documents yet.");
 		expect(first?.find('[data-document="Broken.docx"]').text()).toContain("Could not read it");
-		expect(first?.find('[data-document="Broken.docx"] .text-ink-red-6').exists()).toBe(true);
+		expect(first?.find('[data-document="Broken.docx"] [data-slot="document-status"]').text()).toContain("Failed");
 		expect(first?.find('[data-document="Big.pdf"]').text()).toContain("50%");
 		expect(first?.find('[data-document="Broken.docx"]').text()).toContain("—");
 		expect(button(w, "Open").exists()).toBe(true);
@@ -382,8 +406,8 @@ describe("Workspaces page", () => {
 		const feed = articles(w)[0]?.findAll('[data-stub="ListRow"]') ?? [];
 		expect(feed).toHaveLength(3);
 		expect(feed[1]?.text()).toContain("Could not read it");
-		expect(feed[1]?.find('[data-slot="document-status"]').classes()).toContain("text-ink-red-6");
-		expect(feed[2]?.find('[data-slot="document-status"]').classes()).toContain("text-ink-gray-6");
+		expect(feed[1]?.find('[data-slot="document-status"]').text()).toContain("Failed");
+		expect(feed[2]?.find('[data-slot="document-status"]').text()).toContain("50%");
 		await feed[0]?.trigger("click");
 		expect(attr("DocumentLogDialog", "document")).toEqual(documentOf());
 	});

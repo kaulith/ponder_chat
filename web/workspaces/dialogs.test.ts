@@ -2,19 +2,13 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick } from "vue";
-import { DEFAULT_APP_NAME, setAppName } from "../brand";
+import { brandName, DEFAULT_APP_NAME, setAppName } from "../brand";
 import {
-	ADD_PEOPLE,
 	closeWorkspaceDialog,
 	dialogTitle,
-	GENERAL_ACCESS,
 	generalAccessNote,
-	INSTRUCTIONS_DIALOG_SIZE,
-	INSTRUCTIONS_DIALOG_WIDTH,
 	INSTRUCTIONS_PLACEHOLDER,
-	NAME_PLACEHOLDER,
 	openWorkspaceDialog,
-	ROLE_LABELS,
 	useFrameFocus,
 	workspaceDialog,
 	workspaceDialogUsed,
@@ -52,27 +46,25 @@ describe("web/workspaces/dialogs", () => {
 		expect(workspaceDialog.request).toStrictEqual(req);
 	});
 
-	it("returns dialog titles, general access notes, and exported label constants", () => {
-		expect(ROLE_LABELS).toEqual({ ask: "Can ask", edit: "Can edit" });
-		expect(GENERAL_ACCESS.none.label).toBe("Only people added");
-		expect(GENERAL_ACCESS.ask.label).toBe("Everyone in the organisation");
-		expect(ADD_PEOPLE).toBe("Add people or teams");
-		expect(NAME_PLACEHOLDER).toBe("e.g. HR policies");
-		expect(INSTRUCTIONS_PLACEHOLDER.value).toContain("Ponder");
+	it("updates the instructions placeholder with the configured white-label brand name", () => {
+		expect(INSTRUCTIONS_PLACEHOLDER.value).toContain(brandName.value);
 		setAppName("BWH AI");
-		expect(INSTRUCTIONS_PLACEHOLDER.value).toBe("Tell BWH AI how to answer here.");
-		expect(INSTRUCTIONS_DIALOG_SIZE).toBe("2xl");
-		expect(INSTRUCTIONS_DIALOG_WIDTH).toBe("max-w-2xl");
+		expect(INSTRUCTIONS_PLACEHOLDER.value).toContain("BWH AI");
+		expect(INSTRUCTIONS_PLACEHOLDER.value).not.toContain("Ponder");
+	});
 
-		expect(dialogTitle({ kind: "new", onMade: () => undefined })).toBe("New workspace");
-		expect(dialogTitle({ kind: "instructions", workspace: makeWorkspace(), onSaved: () => undefined })).toBe("Instructions");
-		expect(dialogTitle({ kind: "connector", workspaceId: "w1", onSaved: () => undefined, onAuthenticateNow: () => undefined })).toBe("Add workspace connector");
-		expect(dialogTitle({ kind: "share", workspace: makeWorkspace("Finance"), onSaved: () => undefined, onGone: () => undefined })).toBe("Share “Finance”");
+	it("derives distinct dialog titles and general access notes per mode and role", () => {
+		const titles = [
+			dialogTitle({ kind: "new", onMade: () => undefined }),
+			dialogTitle({ kind: "instructions", workspace: makeWorkspace(), onSaved: () => undefined }),
+			dialogTitle({ kind: "connector", workspaceId: "w1", onSaved: () => undefined, onAuthenticateNow: () => undefined }),
+			dialogTitle({ kind: "share", workspace: makeWorkspace("Finance"), onSaved: () => undefined, onGone: () => undefined }),
+		];
+		expect(new Set(titles).size).toBe(titles.length);
+		expect(titles[3]).toContain("Finance");
 
-		expect(generalAccessNote("none", false)).toBe("Only an admin can open a workspace to everyone.");
-		expect(generalAccessNote("ask", false)).toBe("Only an admin can change this.");
-		expect(generalAccessNote("none", true)).toBe("Only the people above can open it.");
-		expect(generalAccessNote("ask", true)).toBe("Everyone can find it and ask. People above with Can edit can also change it.");
+		const notes = [generalAccessNote("none", false), generalAccessNote("ask", false), generalAccessNote("none", true), generalAccessNote("ask", true)];
+		expect(new Set(notes).size).toBe(notes.length);
 	});
 
 	it("useFrameFocus moves focus from an active close button to the dialog frame", async () => {

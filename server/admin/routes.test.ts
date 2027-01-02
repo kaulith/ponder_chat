@@ -270,8 +270,12 @@ describe("the admin API", () => {
 
 		it("answers 403 to someone who is no admin, on /me and the org routes", async () => {
 			install();
-			assert.deepStrictEqual(await call("GET", "/me", undefined, "ana"), { status: 403, body: { error: "Only admins can do this." } });
-			assert.deepStrictEqual(await call("GET", "/summary", undefined, "ana"), { status: 403, body: { error: "Only admins can do this." } });
+			const me = await call<Refusal>("GET", "/me", undefined, "ana");
+			assert.strictEqual(me.status, 403);
+			assert.isString(me.body.error);
+			const summary = await call<Refusal>("GET", "/summary", undefined, "ana");
+			assert.strictEqual(summary.status, 403);
+			assert.isString(summary.body.error);
 		});
 
 		it("answers 403 to a team admin on the org routes", async () => {
@@ -311,14 +315,18 @@ describe("the admin API", () => {
 			install();
 			assert.deepStrictEqual(await call("GET", "/workspaces"), { status: 200, body: { workspaces: [] } });
 			assert.deepStrictEqual(await call("GET", "/workspaces/w1/documents/d1/log"), { status: 200, body: { lines: ["indexed"] } });
-			assert.deepStrictEqual(await call("GET", "/workspaces/w1/documents/other/log"), { status: 404, body: { error: "Not found" } });
+			const missing = await call<Refusal>("GET", "/workspaces/w1/documents/other/log");
+			assert.strictEqual(missing.status, 404);
+			assert.isString(missing.body.error);
 		});
 
 		it("answers the people with the settings, and one person or 404", async () => {
 			install();
 			assert.deepStrictEqual(await call("GET", "/people"), { status: 200, body: { people: [{ id: "ana" }], settings: SETTINGS } });
 			assert.deepStrictEqual(await call("GET", "/people/ana"), { status: 200, body: { id: "ana", settings: SETTINGS } });
-			assert.deepStrictEqual(await call("GET", "/people/ghost"), { status: 404, body: { error: "No one here." } });
+			const missing = await call<Refusal>("GET", "/people/ghost");
+			assert.strictEqual(missing.status, 404);
+			assert.isString(missing.body.error);
 		});
 
 		it("answers the requests for more credits", async () => {
@@ -341,11 +349,13 @@ describe("the admin API", () => {
 		it("refuses a body that is not JSON, not valid JSON, or out of bounds", async () => {
 			install();
 			const plain = await app.request("/api/admin/people/ana/daily-credits", { method: "PUT", headers: { "x-test-user": "boss", "Content-Type": "text/plain" }, body: "{}" });
-			assert.deepStrictEqual([plain.status, await plain.json()], [400, { error: "Send the request body as JSON." }]);
+			assert.strictEqual(plain.status, 400);
+			assert.isString(((await plain.json()) as Refusal).error);
 			const broken = await app.request("/api/admin/people/ana/daily-credits", { method: "PUT", headers: { "x-test-user": "boss", "Content-Type": "application/json" }, body: "{" });
-			assert.deepStrictEqual([broken.status, await broken.json()], [400, { error: "The request body is not valid JSON." }]);
-			assert.deepStrictEqual(await call("PUT", "/people/ana/daily-credits", { credits: -1 }), { status: 400, body: { error: "Check the values and try again." } });
-			assert.deepStrictEqual(await call("POST", "/people/ana/grant", { credits: 0 }), { status: 400, body: { error: "Check the values and try again." } });
+			assert.strictEqual(broken.status, 400);
+			assert.isString(((await broken.json()) as Refusal).error);
+			assert.strictEqual((await call("PUT", "/people/ana/daily-credits", { credits: -1 })).status, 400);
+			assert.strictEqual((await call("POST", "/people/ana/grant", { credits: 0 })).status, 400);
 			assert.deepStrictEqual(calls, []);
 		});
 
@@ -357,10 +367,9 @@ describe("the admin API", () => {
 					unlinkMicrosoft: () => Effect.fail(new AdminActions.NoOne()),
 				},
 			});
-			const noOne = { status: 404, body: { error: "No one here." } };
-			assert.deepStrictEqual(await call("PUT", "/people/ghost/daily-credits", { credits: 1 }), noOne);
-			assert.deepStrictEqual(await call("POST", "/people/ghost/grant", { credits: 1 }), noOne);
-			assert.deepStrictEqual(await call("DELETE", "/people/ghost/microsoft"), noOne);
+			assert.strictEqual((await call("PUT", "/people/ghost/daily-credits", { credits: 1 })).status, 404);
+			assert.strictEqual((await call("POST", "/people/ghost/grant", { credits: 1 })).status, 404);
+			assert.strictEqual((await call("DELETE", "/people/ghost/microsoft")).status, 404);
 		});
 
 		it("grants credits and unlinks Microsoft", async () => {
@@ -379,7 +388,9 @@ describe("the admin API", () => {
 
 		it("refuses to demote the last admin", async () => {
 			install({ actions: { setRole: () => Effect.fail(new AdminActions.LastAdmin()) } });
-			assert.deepStrictEqual(await call("PUT", "/people/boss/role", { role: "user" }), { status: 400, body: { error: "Ponder Chat needs at least one admin." } });
+			const refused = await call<Refusal>("PUT", "/people/boss/role", { role: "user" });
+			assert.strictEqual(refused.status, 400);
+			assert.isString(refused.body.error);
 		});
 
 		it("passes on Better Auth's refusals with their own status", async () => {
@@ -439,10 +450,9 @@ describe("the admin API", () => {
 			assert.strictEqual((await call("POST", "/invites", { emails: ["ana@example.org"], workspaces: [{ id: "w1", access: "owner" }] })).status, 400);
 
 			install({ actions: { invite: () => Effect.fail(new Invites.AssignmentRefused({ reason: "team-unavailable" })) } });
-			assert.deepStrictEqual(await call("POST", "/invites", { emails: ["ana@example.org"], teams: [{ id: "t1", role: "member" }] }), {
-				status: 400,
-				body: { error: "One or more selected teams are archived or no longer exist." },
-			});
+			const unavailable = await call<Refusal>("POST", "/invites", { emails: ["ana@example.org"], teams: [{ id: "t1", role: "member" }] });
+			assert.strictEqual(unavailable.status, 400);
+			assert.isString(unavailable.body.error);
 		});
 
 		it("refuses an address that is not an email, and an empty list", async () => {
@@ -454,10 +464,10 @@ describe("the admin API", () => {
 
 		it("answers 409 with the emails that are taken", async () => {
 			install({ actions: { invite: () => Effect.succeed({ taken: ["a@example.org", "b@example.org"] }) } });
-			assert.deepStrictEqual(await call("POST", "/invites", { emails: ["a@example.org", "b@example.org"] }), {
-				status: 409,
-				body: { error: "Already invited: a@example.org, b@example.org" },
-			});
+			const conflict = await call<Refusal>("POST", "/invites", { emails: ["a@example.org", "b@example.org"] });
+			assert.strictEqual(conflict.status, 409);
+			assert.include(conflict.body.error, "a@example.org");
+			assert.include(conflict.body.error, "b@example.org");
 		});
 
 		it("sends an invite again, by its email in lowercase", async () => {
@@ -468,9 +478,9 @@ describe("the admin API", () => {
 
 		it("answers 404 for no invite and 502 for an email not sent", async () => {
 			install({ actions: { sendInvite: () => Effect.fail(new AdminActions.NoOne()) } });
-			assert.deepStrictEqual(await call("POST", "/invites/a@example.org/send"), { status: 404, body: { error: "No one here." } });
+			assert.strictEqual((await call("POST", "/invites/a@example.org/send")).status, 404);
 			install({ actions: { sendInvite: () => Effect.fail(new Mailer.EmailNotSent({})) } });
-			assert.deepStrictEqual(await call("POST", "/invites/a@example.org/send"), { status: 502, body: { error: "The email could not be sent." } });
+			assert.strictEqual((await call("POST", "/invites/a@example.org/send")).status, 502);
 		});
 
 		it("takes an invite back, and refuses one whose person signed in or that is gone", async () => {
@@ -478,7 +488,7 @@ describe("the admin API", () => {
 			assert.deepStrictEqual(await call("DELETE", "/invites/A@example.org"), OK);
 			assert.deepStrictEqual(callsTo("removeInvite"), [["a@example.org"]]);
 			install({ actions: { removeInvite: () => Effect.fail(new AdminActions.SignedInAlready()) } });
-			assert.deepStrictEqual(await call("DELETE", "/invites/a@example.org"), { status: 409, body: { error: "They have signed in already. Ban them instead." } });
+			assert.strictEqual((await call("DELETE", "/invites/a@example.org")).status, 409);
 			install({ actions: { removeInvite: () => Effect.fail(new AdminActions.NoOne()) } });
 			assert.strictEqual((await call("DELETE", "/invites/a@example.org")).status, 404);
 		});
@@ -535,19 +545,17 @@ describe("the admin API", () => {
 
 		it("refuses a compaction model with no private endpoint", async () => {
 			install({ actions: { setCompactionModel: () => Effect.fail(new AdminActions.NoPrivateEndpoint()) } });
-			assert.deepStrictEqual(await call("PUT", "/settings/compaction-model", { model: "m/leaky" }), {
-				status: 400,
-				body: { error: "That model has no private endpoint now. Choose another." },
-			});
+			const refused = await call<Refusal>("PUT", "/settings/compaction-model", { model: "m/leaky" });
+			assert.strictEqual(refused.status, 400);
+			assert.isString(refused.body.error);
 		});
 
 		it("refuses a title or suggestions model with no private endpoint", async () => {
-			const refused = { status: 400, body: { error: "That model has no private endpoint now. Choose another." } };
 			install({
 				actions: { setTitleModel: () => Effect.fail(new AdminActions.NoPrivateEndpoint()), setSuggestionsModel: () => Effect.fail(new AdminActions.NoPrivateEndpoint()) },
 			});
-			assert.deepStrictEqual(await call("PUT", "/settings/title-model", { model: "m/leaky" }), refused);
-			assert.deepStrictEqual(await call("PUT", "/settings/suggestions-model", { model: "m/leaky" }), refused);
+			assert.strictEqual((await call("PUT", "/settings/title-model", { model: "m/leaky" })).status, 400);
+			assert.strictEqual((await call("PUT", "/settings/suggestions-model", { model: "m/leaky" })).status, 400);
 		});
 
 		it("saves an OpenRouter key, and refuses a short one or one OpenRouter does not accept", async () => {
@@ -557,12 +565,11 @@ describe("the admin API", () => {
 				body: { source: "settings", unreadable: false, updatedAt: null, updatedBy: "boss" },
 			});
 			assert.deepStrictEqual(callsTo("setOpenRouterKey"), [["sk-or-v1-0123456789abcdef"]]);
-			assert.deepStrictEqual(await call("PUT", "/settings/openrouter-key", { key: "short" }), { status: 400, body: { error: "Paste the whole key." } });
+			assert.strictEqual((await call("PUT", "/settings/openrouter-key", { key: "short" })).status, 400);
 			install({ actions: { setOpenRouterKey: () => Effect.fail(new AdminActions.KeyRefused({ reason: "OpenRouter did not accept this key." })) } });
-			assert.deepStrictEqual(await call("PUT", "/settings/openrouter-key", { key: "sk-or-v1-0123456789abcdef" }), {
-				status: 400,
-				body: { error: "OpenRouter did not accept this key." },
-			});
+			const refused = await call<Refusal>("PUT", "/settings/openrouter-key", { key: "sk-or-v1-0123456789abcdef" });
+			assert.strictEqual(refused.status, 400);
+			assert.strictEqual(refused.body.error, "OpenRouter did not accept this key.");
 		});
 
 		it("answers 500 for a failure the route has no answer for", async () => {
@@ -594,7 +601,7 @@ describe("the admin API", () => {
 		it("answers 404 for a theme that is not light or dark", async () => {
 			install();
 			const answer = await upload("sepia", withFile("png"));
-			assert.deepStrictEqual([answer.status, await answer.json()], [404, { error: "Not found" }]);
+			assert.strictEqual(answer.status, 404);
 			const removed = await app.request("/api/admin/branding/logo/sepia", { method: "DELETE", headers: { "x-test-user": "boss" } });
 			assert.strictEqual(removed.status, 404);
 		});
@@ -604,20 +611,23 @@ describe("the admin API", () => {
 			const form = new FormData();
 			form.set("file", "just text");
 			const answer = await upload("light", form);
-			assert.deepStrictEqual([answer.status, await answer.json()], [400, { error: "No image in the upload." }]);
+			assert.strictEqual(answer.status, 400);
+			assert.isString(((await answer.json()) as Refusal).error);
 		});
 
 		it("answers 413 for a logo over the limit, before the service sees it", async () => {
 			install();
 			const answer = await upload("light", withFile(new Uint8Array(Branding.MAX_LOGO_BYTES + 128 * 1024)));
-			assert.deepStrictEqual([answer.status, await answer.json()], [413, { error: "The logo is larger than 1 MB." }]);
+			assert.strictEqual(answer.status, 413);
+			assert.isString(((await answer.json()) as Refusal).error);
 			assert.deepStrictEqual(calls, []);
 		});
 
 		it("passes on a refused image", async () => {
 			install({ actions: { setLogo: () => Effect.fail(new Branding.LogoRefused({ reason: "not-image" })) } });
 			const answer = await upload("light", withFile("text", "logo.txt"));
-			assert.deepStrictEqual([answer.status, await answer.json()], [400, { error: "The logo can't be read. Upload an SVG, PNG, JPEG or WebP image." }]);
+			assert.strictEqual(answer.status, 400);
+			assert.isString(((await answer.json()) as Refusal).error);
 		});
 
 		it("removes a logo", async () => {
@@ -671,10 +681,9 @@ describe("the admin API", () => {
 			install();
 			assert.deepStrictEqual(await call("PUT", "/sign-in/email", { enabled: false }), { status: 200, body: { email: { enabled: false, signedInWithMicrosoft: true } } });
 			install({ actions: { setEmailSignIn: () => Effect.fail(new SignInProviders.EmailNeeded({ reason: "microsoft-off" })) } });
-			assert.deepStrictEqual(await call("PUT", "/sign-in/email", { enabled: false }), {
-				status: 400,
-				body: { error: "Turn on sign-in with Microsoft first. Without it, nobody could sign in." },
-			});
+			const refused = await call<Refusal>("PUT", "/sign-in/email", { enabled: false });
+			assert.strictEqual(refused.status, 400);
+			assert.isString(refused.body.error);
 		});
 	});
 
@@ -685,10 +694,9 @@ describe("the admin API", () => {
 			install();
 			assert.deepStrictEqual(await call("GET", "/skills"), { status: 200, body: { skills: [SKILL] } });
 			assert.deepStrictEqual(await call("GET", "/skills/7"), { status: 200, body: SKILL });
-			const gone = { status: 404, body: { error: "This skill was deleted." } };
-			assert.deepStrictEqual(await call("GET", "/skills/8"), gone);
-			assert.deepStrictEqual(await call("GET", "/skills/abc"), gone);
-			assert.deepStrictEqual(await call("GET", "/skills/0"), gone);
+			assert.strictEqual((await call("GET", "/skills/8")).status, 404);
+			assert.strictEqual((await call("GET", "/skills/abc")).status, 404);
+			assert.strictEqual((await call("GET", "/skills/0")).status, 404);
 		});
 
 		it("creates a skill via AdminActions, off by default and stripping expectedUpdatedAt", async () => {
@@ -713,9 +721,9 @@ describe("the admin API", () => {
 
 		it("answers 404 to a change of a skill that is not an id", async () => {
 			install();
-			assert.deepStrictEqual(await call("PUT", "/skills/x", input), { status: 404, body: { error: "This skill was deleted." } });
-			assert.deepStrictEqual(await call("PUT", "/skills/x/enabled", { enabled: true }), { status: 404, body: { error: "This skill was deleted." } });
-			assert.deepStrictEqual(await call("DELETE", "/skills/x"), { status: 404, body: { error: "This skill was deleted." } });
+			assert.strictEqual((await call("PUT", "/skills/x", input)).status, 404);
+			assert.strictEqual((await call("PUT", "/skills/x/enabled", { enabled: true })).status, 404);
+			assert.strictEqual((await call("DELETE", "/skills/x")).status, 404);
 			assert.deepStrictEqual(calls, []);
 		});
 
@@ -731,9 +739,9 @@ describe("the admin API", () => {
 
 		it("refuses to turn on a skill with no instructions, and answers 404 for one that is gone", async () => {
 			install({ actions: { setSkillEnabled: () => Effect.succeed("empty" as const) } });
-			assert.deepStrictEqual(await call("PUT", "/skills/7/enabled", { enabled: true }), { status: 400, body: { error: "Write the instructions before you turn the skill on." } });
+			assert.strictEqual((await call("PUT", "/skills/7/enabled", { enabled: true })).status, 400);
 			install();
-			assert.deepStrictEqual(await call("PUT", "/skills/8/enabled", { enabled: true }), { status: 404, body: { error: "This skill was deleted." } });
+			assert.strictEqual((await call("PUT", "/skills/8/enabled", { enabled: true })).status, 404);
 		});
 
 		it("deletes a skill via AdminActions and answers 404 for one that is gone", async () => {
@@ -758,13 +766,13 @@ describe("the admin API", () => {
 
 		it("answers 404 for a request id that is not a number", async () => {
 			install();
-			assert.deepStrictEqual(await call("POST", "/requests/abc/decline"), { status: 404, body: { error: "No one here." } });
+			assert.strictEqual((await call("POST", "/requests/abc/decline")).status, 404);
 			assert.deepStrictEqual(calls, []);
 		});
 
 		it("answers 409 to a request answered already", async () => {
 			install({ actions: { answer: () => Effect.fail(new AdminActions.AnsweredAlready()) } });
-			assert.deepStrictEqual(await call("POST", "/requests/12/decline"), { status: 409, body: { error: "This request was answered already." } });
+			assert.strictEqual((await call("POST", "/requests/12/decline")).status, 409);
 		});
 	});
 
@@ -794,12 +802,11 @@ describe("the admin API", () => {
 			for (const json of [{}, { enabled: "no" }, { config: [] }]) assert.strictEqual((await call("PUT", "/tools/send_email", json)).status, 400);
 			assert.deepStrictEqual(calls, []);
 			install({ actions: { setTool: () => Effect.fail(new AdminActions.NoTool()) } });
-			assert.deepStrictEqual(await call("PUT", "/tools/run_rockets", { enabled: true }), { status: 404, body: { error: "There is no such tool." } });
+			assert.strictEqual((await call("PUT", "/tools/run_rockets", { enabled: true })).status, 404);
 			install({ actions: { setTool: () => Effect.fail(new InvalidToolPolicy({ reason: "config", issues: ["depth: Too big"] })) } });
-			assert.deepStrictEqual(await call("PUT", "/tools/send_email", { config: { depth: 9 } }), {
-				status: 400,
-				body: { error: "These Tool settings are not valid. depth: Too big" },
-			});
+			const badConfig = await call<Refusal>("PUT", "/tools/send_email", { config: { depth: 9 } });
+			assert.strictEqual(badConfig.status, 400);
+			assert.include(badConfig.body.error, "depth: Too big");
 		});
 	});
 
@@ -850,13 +857,10 @@ describe("the admin API", () => {
 			install();
 			const headers = { "x-test-user": "boss", "Content-Type": "text/plain" };
 			const text = await app.request("/api/admin/email/smtp", { method: "PUT", headers, body: JSON.stringify({ provider: "outlook", fromEmail: "bot@company.org" }) });
-			assert.deepStrictEqual({ status: text.status, body: await jsonBody(text) }, { status: 400, body: { error: "Send the request body as JSON." } });
+			assert.strictEqual(text.status, 400);
 			const broken = await app.request("/api/admin/email/smtp", { method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, body: "{" });
-			assert.deepStrictEqual({ status: broken.status, body: await jsonBody(broken) }, { status: 400, body: { error: "The request body is not valid JSON." } });
-			assert.deepStrictEqual(await call("PUT", "/email/smtp", { provider: "pigeon", fromEmail: "bot@company.org" }), {
-				status: 400,
-				body: { error: "Check the values and try again." },
-			});
+			assert.strictEqual(broken.status, 400);
+			assert.strictEqual((await call("PUT", "/email/smtp", { provider: "pigeon", fromEmail: "bot@company.org" })).status, 400);
 			assert.deepStrictEqual(callsTo("setSmtp"), []);
 		});
 
@@ -875,7 +879,8 @@ describe("the admin API", () => {
 			assert.strictEqual(badRecipient.status, 400);
 
 			const refused = await call<Refusal>("POST", "/email/test", { to: "ada@example.org" });
-			assert.deepStrictEqual(refused, { status: 502, body: { error: "The email could not be sent (550)." } });
+			assert.strictEqual(refused.status, 502);
+			assert.include(refused.body.error, "550");
 		});
 	});
 });

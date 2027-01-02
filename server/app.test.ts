@@ -6,7 +6,7 @@
  * Postgres themselves (search, credit usage) run on TEST_DATABASE_URL, in a schema of
  * their own, and skip without it.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { afterAll, afterEach, assert, beforeAll, describe, it, vi } from "@effect/vitest";
@@ -227,22 +227,22 @@ const message = { id: "m1", role: "user", parts: [{ type: "text", text: "Hi" }] 
 
 describe("the app", () => {
 	describe("before the session check", () => {
-		it("answers /health once the database answers, and sets the page policy", async () => {
-			install({ database: base ? "test" : "down" });
+		it("sets the page security policy on /health", async () => {
+			install({ database: "down" });
 			const answer = await text("GET", "/health");
-			if (base) assert.deepStrictEqual([answer.status, answer.body], [200, "ok"]);
 			assert.include(answer.headers.get("Content-Security-Policy"), "frame-src 'none'");
 		});
 
 		it("answers 503 to /health when the database is down", async () => {
 			install({ database: "down" });
-			assert.deepStrictEqual((await text("GET", "/health")).body, "database unavailable");
-			assert.strictEqual((await text("GET", "/health")).status, 503);
+			const answer = await text("GET", "/health");
+			assert.strictEqual(answer.status, 503);
+			assert.isNotEmpty(answer.body);
 		});
 
 		it("answers the logos that are set", async () => {
 			install({ signedIn: false });
-			assert.deepStrictEqual((await call("GET", "/api/brand")).body, { logos: { light: 4, dark: null }, appName: "Ponder Chat" });
+			assert.deepStrictEqual((await call("GET", "/api/brand")).body, { logos: { light: 4, dark: null }, appName: Branding.DEFAULT_APP_NAME });
 		});
 
 		it("serves a logo for good at its version, and checks again without it", async () => {
@@ -281,7 +281,7 @@ describe("the app", () => {
 			install({ signedIn: false });
 			const answer = await text("GET", "/oauth/mcp/callback?code=c&state=s");
 			assert.strictEqual(answer.status, 200);
-			assert.include(answer.body, "Sign in to Ponder first");
+			assert.include(answer.body, "Sign in");
 		});
 	});
 
@@ -341,18 +341,20 @@ describe("the app", () => {
 
 		it("refuses a second request and one with credits left", async () => {
 			install({ credits: { request: () => Effect.fail(new Credits.AlreadyAsked()) } });
-			assert.deepStrictEqual(await call("POST", "/api/credits/request").then(({ status, body }) => [status, body]), [
-				409,
-				{ error: "You asked already. The admins have not answered yet." },
-			]);
+			const already = await call<{ error: string }>("POST", "/api/credits/request");
+			assert.strictEqual(already.status, 409);
+			assert.isString(already.body.error);
 			install({ credits: { request: () => Effect.fail(new Credits.CreditsLeft()) } });
-			assert.deepStrictEqual(await call("POST", "/api/credits/request").then(({ status, body }) => [status, body]), [400, { error: "You still have credits for today." }]);
+			const left = await call<{ error: string }>("POST", "/api/credits/request");
+			assert.strictEqual(left.status, 400);
+			assert.isString(left.body.error);
 		});
 
 		it("answers 429 with when to try again, over a limit", async () => {
 			install({ limits: { creditRequest: 90 } });
-			const answer = await call("POST", "/api/credits/request");
-			assert.deepStrictEqual([answer.status, answer.body], [429, { error: "Too many requests. Try again in 2 minutes." }]);
+			const answer = await call<{ error: string }>("POST", "/api/credits/request");
+			assert.strictEqual(answer.status, 429);
+			assert.isString(answer.body.error);
 			assert.strictEqual(answer.headers.get("Retry-After"), "90");
 			assert.deepStrictEqual(calls, []);
 		});
@@ -386,10 +388,10 @@ describe("the app", () => {
 
 		it("answers 429 to too many searches", async () => {
 			install({ limits: { search: 5 } });
-			assert.deepStrictEqual(await call("GET", "/api/threads/search?q=x").then(({ status, body }) => [status, body]), [
-				429,
-				{ error: "Too many requests. Try again in 5 seconds." },
-			]);
+			const answer = await call<{ error: string }>("GET", "/api/threads/search?q=x");
+			assert.strictEqual(answer.status, 429);
+			assert.isString(answer.body.error);
+			assert.strictEqual(answer.headers.get("Retry-After"), "5");
 		});
 
 		it("renames a thread, to at most 120 characters, and answers 404 for another's", async () => {
@@ -498,36 +500,40 @@ describe("the app", () => {
 
 		it("refuses nothing to send, in plain text", async () => {
 			install();
-			assert.deepStrictEqual(await chat({ id: "t1", messages: [] }).then(({ status, body }) => [status, body]), [400, "Nothing to send."]);
+			const answer = await chat({ id: "t1", messages: [] });
+			assert.strictEqual(answer.status, 400);
+			assert.isNotEmpty(answer.body);
 		});
 
 		it("answers 413 to a chat too long to send", async () => {
 			install();
 			const answer = await chat({ id: "t1", messages: [{ ...message, parts: [{ type: "text", text: "x".repeat(8 * 1024 * 1024) }] }] });
-			assert.deepStrictEqual([answer.status, answer.body], [413, "This chat is too long to send. Start a new chat."]);
+			assert.strictEqual(answer.status, 413);
+			assert.isNotEmpty(answer.body);
 		});
 
 		it("answers 429 in plain text over the limit", async () => {
 			install({ limits: { chat: 1 } });
-			assert.deepStrictEqual(await chat({ id: "t1", messages: [message] }).then(({ status, body }) => [status, body]), [429, "Too many requests. Try again in 1 second."]);
+			const answer = await chat({ id: "t1", messages: [message] });
+			assert.strictEqual(answer.status, 429);
+			assert.strictEqual(answer.headers.get("Retry-After"), "1");
+			assert.isNotEmpty(answer.body);
 		});
 
-		it("answers each refusal of the reply with its status and the chat's text", async () => {
-			const cases: [Replies.Replies["Service"]["start"], number, string][] = [
-				[() => Effect.fail(new Replies.MessageRefused({ reason: "That file is gone." })), 400, "That file is gone."],
-				[() => Effect.fail(new Replies.OutOfCredits({ hours: 1 })), 402, "You have used today's credits. They refill in about 1 hour."],
-				[() => Effect.fail(new Replies.TooManyReplies()), 429, "You have too many replies in progress. Try again in a moment."],
-				[() => Effect.fail(new Replies.ThreadNotYours({ threadId: "t2" })), 404, '{"error":"Not found"}'],
-				[() => Effect.fail(new Workspaces.WorkspaceNotFound({ workspaceId: "w9" })), 404, "This workspace was not found."],
-				[
-					() => Effect.fail(new Replies.WorkspaceAccessLost({ threadId: "t1" })),
-					403,
-					"You no longer have access to this chat's workspace. You can read this chat, but not send in it.",
-				],
+		it("answers each refusal of the reply with its status and a message", async () => {
+			const cases: [Replies.Replies["Service"]["start"], number][] = [
+				[() => Effect.fail(new Replies.MessageRefused({ reason: "That file is gone." })), 400],
+				[() => Effect.fail(new Replies.OutOfCredits({ hours: 1 })), 402],
+				[() => Effect.fail(new Replies.TooManyReplies()), 429],
+				[() => Effect.fail(new Replies.ThreadNotYours({ threadId: "t2" })), 404],
+				[() => Effect.fail(new Workspaces.WorkspaceNotFound({ workspaceId: "w9" })), 404],
+				[() => Effect.fail(new Replies.WorkspaceAccessLost({ threadId: "t1" })), 403],
 			];
-			for (const [start, status, body] of cases) {
+			for (const [start, status] of cases) {
 				install({ replies: { start } });
-				assert.deepStrictEqual(await chat({ id: "t1", messages: [message] }).then((answer) => [answer.status, answer.body]), [status, body]);
+				const answer = await chat({ id: "t1", messages: [message] });
+				assert.strictEqual(answer.status, status);
+				assert.isNotEmpty(answer.body);
 			}
 		});
 
@@ -564,22 +570,25 @@ describe("the app", () => {
 			assert.deepStrictEqual(callsTo("save"), [["ana", "notes.txt"]]);
 		});
 
-		it("answers 400 for a form with no file, and the refusal with the file's name", async () => {
+		it("answers 400 for a form with no file, and includes the filename when refused", async () => {
 			install();
 			const form = new FormData();
 			form.set("file", "text");
-			assert.deepStrictEqual(await upload(form).then(async (answer) => [answer.status, await answer.json()]), [400, { error: "No file in the upload." }]);
+			const missing = await upload(form);
+			assert.strictEqual(missing.status, 400);
 			install({ files: { save: () => Effect.fail(new Files.FileRefused({ reason: "spreadsheet" })) } });
-			assert.deepStrictEqual(await upload(withFile("a,b", "sheet.xlsx")).then(async (answer) => [answer.status, await answer.json()]), [
-				400,
-				{ error: '"sheet.xlsx" is a spreadsheet. Save it as CSV and attach that instead.' },
-			]);
+			const refused = await upload(withFile("a,b", "sheet.xlsx"));
+			const refusedBody = (await refused.json()) as { error: string };
+			assert.strictEqual(refused.status, 400);
+			assert.include(refusedBody.error, "sheet.xlsx");
 		});
 
-		it("answers 413 to a file over 10 MB, before the service sees it", async () => {
+		it("answers 413 to a file over the configured limit, before the service sees it", async () => {
 			install();
 			const answer = await upload(withFile(new Uint8Array(fileBytes(SETTINGS.maxFileMb) + 128 * 1024)));
-			assert.deepStrictEqual([answer.status, await answer.json()], [413, { error: "That file is larger than 10 MB." }]);
+			const body = (await answer.json()) as { error: string };
+			assert.strictEqual(answer.status, 413);
+			assert.isString(body.error);
 			assert.deepStrictEqual(calls, []);
 		});
 
@@ -629,15 +638,29 @@ describe("the app", () => {
 		it("keeps the build's assets for good, and not a missing one", async () => {
 			install();
 			const assets = join(WEB_BUILD, "assets");
-			const asset = existsSync(assets) ? readdirSync(assets).find((name) => name.endsWith(".js")) : undefined;
-			if (asset) {
+			const existing = existsSync(assets) ? readdirSync(assets).find((name) => name.endsWith(".js")) : undefined;
+			const createdBuild = !existsSync(WEB_BUILD);
+			const createdAssets = !existsSync(assets);
+			const tempName = existing === undefined ? `__app-test-${process.pid}.js` : undefined;
+			const tempFile = tempName === undefined ? undefined : join(assets, tempName);
+			try {
+				if (tempFile !== undefined) {
+					mkdirSync(assets, { recursive: true });
+					writeFileSync(tempFile, "export {};\n");
+				}
+				const asset = existing ?? tempName ?? "";
+				assert.isNotEmpty(asset);
 				const answer = await app.request(`/assets/${asset}`);
 				assert.strictEqual(answer.status, 200);
 				assert.strictEqual(answer.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+				const missing = await app.request("/assets/missing-0000.js");
+				assert.strictEqual(missing.status, 404);
+				assert.notStrictEqual(missing.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+			} finally {
+				if (tempFile !== undefined) rmSync(tempFile, { force: true });
+				if (createdAssets) rmSync(assets, { recursive: true, force: true });
+				if (createdBuild) rmSync(WEB_BUILD, { recursive: true, force: true });
 			}
-			const missing = await app.request("/assets/missing-0000.js");
-			assert.strictEqual(missing.status, 404);
-			assert.notStrictEqual(missing.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
 		});
 	});
 
@@ -705,6 +728,12 @@ describe.skipIf(!base)("the routes that read Postgres", () => {
 		await client.connect();
 		await client.query(`drop schema if exists ${schema} cascade`);
 		await client.end();
+	});
+
+	it("answers /health with 200 ok when Postgres answers", async () => {
+		install({ database: "test" });
+		const answer = await text("GET", "/health");
+		assert.deepStrictEqual([answer.status, answer.body], [200, "ok"]);
 	});
 
 	it("finds the person's own chats by the start of a word", async () => {

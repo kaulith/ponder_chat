@@ -16,7 +16,7 @@ import * as OpenRouterKey from "./openrouter/OpenRouterKey.ts";
 import * as Database from "./runtime/Database.ts";
 import * as Secrets from "./secrets/Secrets.ts";
 import * as Settings from "./settings/Settings.ts";
-import { isFirstMessage, nameThread, sanitizeTitle, TitleNotWritten } from "./thread-title.ts";
+import { isFirstMessage, nameThread, sanitizeTitle } from "./thread-title.ts";
 
 const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
 const unused = Effect.die("unused");
@@ -128,10 +128,6 @@ describe("nameThread", () => {
 });
 
 describe("the title's parts", () => {
-	it("says the title was not written", () => {
-		assert.strictEqual(new TitleNotWritten({ cause: new Error("x") }).message, "The thread's title could not be written.");
-	});
-
 	it("knows the first message, and cleans a title", () => {
 		assert.isTrue(isFirstMessage([message("Hi"), message("Hello", "assistant")]));
 		assert.isFalse(isFirstMessage([message("Hi"), message("Again")]));

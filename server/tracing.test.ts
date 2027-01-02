@@ -24,6 +24,7 @@ import * as Logger from "./tracing/Logger.ts";
 import { SQL_STATEMENT_SPAN, startTracing, tracesUrl, withoutContent } from "./tracing/setup.ts";
 import { tracingState } from "./tracing/state.ts";
 import * as Tracing from "./tracing/Tracing.ts";
+import { sendToolSpans } from "./workflow/tool-spans.ts";
 import { format } from "node:util";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 
@@ -282,6 +283,11 @@ describe("the allowlist, on its own", () => {
 		assert.equal(cleanSpan(span(`Workspaces.${MARKER}`)).name, "span");
 		assert.equal(cleanSpan(span(`workspace.${MARKER}`)).name, "span");
 	});
+
+	test("errorType names an error's kind for a span", () => {
+		assert.equal(Tracing.errorType({ _tag: "SqlError", reason: { _tag: "ConnectionError", cause: new Error("down") } }), "ConnectionError");
+		assert.equal(Tracing.errorType(null), "_OTHER");
+	});
 });
 
 describe("the whole pipeline: Ponder's provider, the AI SDK, HTTP, the root span, the allowlist", () => {
@@ -334,6 +340,10 @@ describe("the whole pipeline: Ponder's provider, the AI SDK, HTTP, the root span
 			await span("python.run", {}, async () => {
 				throw new Error(`the code printed ${MARKER}`);
 			}).catch(() => undefined);
+			sendToolSpans([
+				{ name: "my_bank__list_payments", callId: "tool_0_my_bank__list_payments", start: Date.now() - 20, end: Date.now() - 10, failed: false },
+				{ name: "web_search", callId: "call_web_1", start: Date.now() - 10, end: Date.now(), failed: true },
+			]);
 			// An Effect span with no Effect parent: its parent is the active span, the reply's root.
 			// The AI SDK's spans inside it nest under it, and so do Effect spans inside it.
 			warned.length = 0;
@@ -414,6 +424,15 @@ describe("the whole pipeline: Ponder's provider, the AI SDK, HTTP, the root span
 		}
 		const [toolCall] = named("execute_tool lookup");
 		assert.equal(toolCall?.attributes["gen_ai.tool.name"], "lookup");
+		const [connectorTool] = named("execute_tool connector__list_payments");
+		assert.notEqual(connectorTool, undefined, "sendToolSpans should export connector tool spans with stripped slug");
+		assert.equal(connectorTool.attributes["gen_ai.tool.name"], "connector__list_payments");
+		assert.equal(connectorTool.attributes["gen_ai.tool.call.id"], "connector__list_payments");
+		assert.ok(!sent([connectorTool]).includes("my_bank"));
+		const [failedTool] = named("execute_tool web_search");
+		assert.notEqual(failedTool, undefined, "sendToolSpans should export built-in tool spans");
+		assert.equal(failedTool.attributes["gen_ai.tool.name"], "web_search");
+		assert.equal(failedTool.status.code, SpanStatusCode.ERROR);
 	});
 
 	test("an HTTP span has the method, status and kind of peer, and never the address; the host for OpenRouter only", async () => {

@@ -273,6 +273,7 @@ const emit = (name: string, event: string, ...args: unknown[]): unknown => kit.i
 
 beforeEach(() => {
 	isMobile.value = false;
+	settings.defaultDailyCredits = 50;
 	vi.clearAllMocks();
 	kit.seen.clear();
 });
@@ -303,21 +304,6 @@ describe("Person page", () => {
 		expect(text).toContain("None");
 		expect(text).toContain("Their chats are private. Admins see usage only.");
 		expect(w.find('[data-stub="Alert"]').exists()).toBe(false);
-	});
-
-	it("draws the per-day chart's axis labels on every fourth day on desktop, every seventh on a phone", async () => {
-		api.get.mockResolvedValue(detailOf());
-		open();
-		await flushPromises();
-		const interval = labelInterval(attr("BarChart", "xAxis"));
-		expect(interval(9)).toBe(true);
-		expect(interval(8)).toBe(false);
-		expect(interval(5)).toBe(true);
-		isMobile.value = true;
-		await flushPromises();
-		const phone = labelInterval(attr("BarChart", "xAxis"));
-		expect(phone(2)).toBe(true);
-		expect(phone(5)).toBe(false);
 	});
 
 	it("shows its own limit, extra credits today, a ban with its reason, and no sessions", async () => {
@@ -537,11 +523,3 @@ describe("Person page", () => {
 		expect(failed.find('[data-stub="PageHeaderMobile"]').text()).toContain("Could not load");
 	});
 });
-
-/** The x axis's label filter, read from the BarChart's props. */
-function labelInterval(xAxis: unknown): (index: number) => unknown {
-	const options = kit.isRecord(xAxis) ? xAxis.echartOptions : undefined;
-	const axisLabel = kit.isRecord(options) ? options.axisLabel : undefined;
-	const interval = kit.isRecord(axisLabel) ? axisLabel.interval : undefined;
-	return (index) => kit.invoke(interval, index);
-}

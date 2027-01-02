@@ -45,7 +45,7 @@ describe("resolveFileParts", () => {
 			const { files, metaIds, byteLoads } = store(10);
 			const [resolved] = yield* resolveFileParts([message(pdf("https://example.com/huge.pdf"))], "owner", { pdfAsText: false }).pipe(Effect.provideService(Files.Files, files));
 			assert.deepStrictEqual(kinds([resolved!]), ["text"]);
-			assert.match(resolved!.parts[0]!.type === "text" ? resolved!.parts[0]!.text : "", /linked from outside Ponder/);
+			assert.include(resolved!.parts[0]!.type === "text" ? resolved!.parts[0]!.text : "", "doc.pdf");
 			assert.lengthOf(metaIds, 0);
 			assert.lengthOf(byteLoads, 0);
 		}),

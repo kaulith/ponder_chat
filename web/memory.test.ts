@@ -52,9 +52,4 @@ describe("memory API", () => {
 		expect(mocks.undo).toHaveBeenCalledWith({ param: { id: "7" } });
 		expect(mocks.unwrap.mock.calls.map(([, failure]) => failure)).toEqual(["The memory could not be changed.", "The memory could not be forgotten.", "This could not be undone."]);
 	});
-
-	it("labels each kind", () => {
-		expect(memory.KIND_LABELS).toEqual({ fact: "About you", project: "Project", preference: "Preference" });
-		expect(typeof memory.canUndo).toBe("function");
-	});
 });

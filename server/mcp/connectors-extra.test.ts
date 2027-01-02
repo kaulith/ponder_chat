@@ -6,6 +6,7 @@
  * network.
  */
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -70,6 +71,7 @@ type World = {
 	callResult?: Effect.Effect<{ content: { type: "text"; text: string }[]; isError?: boolean }, ConnectorFailed>;
 	targetError?: unknown;
 	urlProblem?: string;
+	onLog?: () => void;
 };
 
 const world = (overrides: Partial<World> = {}): World => ({
@@ -84,7 +86,11 @@ const world = (overrides: Partial<World> = {}): World => ({
 });
 
 function fakeStore(w: World) {
-	const record = (...entry: unknown[]) => Effect.sync(() => void w.log.push(entry));
+	const record = (...entry: unknown[]) =>
+		Effect.sync(() => {
+			w.log.push(entry);
+			w.onLog?.();
+		});
 	const find = (id: string) => w.connections.find((each) => each.id === id);
 	return ConnectorStore.ConnectorStore.of({
 		migrate: unused,
@@ -351,12 +357,17 @@ describe("Connectors.connectorCatalogFor", () => {
 		const w = world({ connections: [stale, small, failing, connection({ id: "n1", slug: "notion", status: "needs_sign_in" })], retry: [failing] });
 		w.inspectError = new ConnectorFailed({ operation: "list", cause: new Error("fetch failed") });
 		return Effect.gen(function* () {
+			const refreshedDone = yield* Deferred.make<void>();
+			w.onLog = () => {
+				const hasS1 = w.log.some(([kind, id]) => kind === "setLastError" && id === "s1");
+				const hasE1 = w.log.some(([kind, id, status]) => kind === "setStatus" && id === "e1" && status === "error");
+				if (hasS1 && hasE1) Deferred.doneUnsafe(refreshedDone, Exit.void);
+			};
 			const service = yield* Connectors.Connectors;
 			const catalog = yield* service.connectorCatalogFor("u1");
 			assert.strictEqual(catalog.tools.length, 500);
 			assert.strictEqual(catalog.leftOut, 3);
-			yield* Effect.yieldNow;
-			yield* Effect.sleep("10 millis");
+			yield* Deferred.await(refreshedDone);
 			const refreshed = w.log.filter(([kind]) => kind === "forget").map(([, id]) => id);
 			assert.includeMembers(refreshed, ["s1", "e1"]);
 			// A connected server that failed for a moment keeps its status; a server in error stays in error.

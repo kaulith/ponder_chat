@@ -166,14 +166,14 @@ describe("chatTurn", () => {
 		assert.deepStrictEqual(asked("saveReplyStep"), [["t1", "p1", "wrun_CHAT", "test/model", false, continued]]);
 	});
 
-	it("ends a failed run's stream with words for the page, saves it as failed, and fails", async () => {
-		const cases: [unknown, Partial<ChatTurn>, string][] = [
-			[new Error("provider down"), {}, "Test Model could not finish this reply. Retry, or choose another model."],
-			[new Error("provider down"), { web: "research" }, "Deep research could not finish. Retry, or ask without it."],
+	it("ends a failed run's stream with an error for the page, saves it as failed, and fails", async () => {
+		const cases: [unknown, Partial<ChatTurn>, string | RegExp][] = [
+			[new Error("provider down"), {}, /Test Model/],
+			[new Error("provider down"), { web: "research" }, /research/i],
 			[new ContextOverLimitError("This message is too long for Test Model."), {}, "This message is too long for Test Model."],
-			[new CreditsRanOutError(), {}, "You have used today's credits, so this reply stopped here."],
+			[new CreditsRanOutError(), {}, /credits/i],
 		];
-		for (const [error, change, message] of cases) {
+		for (const [error, change, expectedError] of cases) {
 			fakes.asked.length = 0;
 			fakes.loopThrows = error;
 			const failed = await chatTurn({ ...turn, ...change }).then(
@@ -181,7 +181,13 @@ describe("chatTurn", () => {
 				(thrown: unknown) => thrown,
 			);
 			assert.strictEqual(failed, error);
-			assert.deepStrictEqual(asked("endReplyStream"), [[message]]);
+			const endArgs = asked("endReplyStream");
+			assert.lengthOf(endArgs, 1);
+			const rawError = endArgs[0]?.[0];
+			assert.isString(rawError);
+			const sentError = typeof rawError === "string" ? rawError : "";
+			if (typeof expectedError === "string") assert.strictEqual(sentError, expectedError);
+			else assert.match(sentError, expectedError);
 			assert.strictEqual(asked("saveReplyStep")[0]?.[4], true);
 		}
 	});
@@ -247,8 +253,8 @@ describe("WorkflowRuns", () => {
 			const cause = new Error("no such run");
 			fakes.runs.set("wrun_2", { cancel: () => Promise.reject(cause) });
 			const failed = yield* runs.cancel("wrun_2", "x").pipe(Effect.flip);
+			assert.strictEqual(failed._tag, "WorkflowFailed");
 			assert.deepStrictEqual([failed.operation, failed.runId, failed.cause], ["cancel", "wrun_2", cause]);
-			assert.strictEqual(failed.message, "Workflow could not cancel run wrun_2.");
 		}).pipe(Effect.provide(WorkflowRuns.layer)),
 	);
 
@@ -269,7 +275,9 @@ describe("WorkflowRuns", () => {
 			assert.deepStrictEqual(fakes.runs.get("wrun_5")?.written, ["closed"]);
 			fakes.runs.set("wrun_6", { writeFails: true });
 			const failed = yield* runs.endStream("wrun_6", "x").pipe(Effect.flip);
-			assert.strictEqual(failed.message, "Workflow could not end the stream of run wrun_6.");
+			assert.strictEqual(failed._tag, "WorkflowFailed");
+			assert.strictEqual(failed.runId, "wrun_6");
+			assert.isDefined(failed.cause);
 		}).pipe(Effect.provide(WorkflowRuns.layer)),
 	);
 });

@@ -2,7 +2,7 @@
  * A person's usage on a real Postgres (TEST_DATABASE_URL, vitest.config.ts), in a schema of
  * its own (search_path), which the last test drops, as in Credits.test.ts.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,6 +33,15 @@ const charged = (user: string, model: string, costUsd: string) =>
 	});
 
 describe.skipIf(!base)("CreditUsage", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql.literal(schema)} cascade`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("leaves out another person's runs", () =>
 			Effect.gen(function* () {
@@ -47,13 +56,6 @@ describe.skipIf(!base)("CreditUsage", () => {
 				assert.strictEqual(usage.total, 2);
 				assert.deepStrictEqual(usage.models, [{ model: "test/ana-model", credits: 2 }]);
 				assert.strictEqual(usage.days.at(-1)?.credits, 2);
-			}),
-		);
-
-		it.effect("drops the test's schema", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`drop schema ${sql.literal(schema)} cascade`;
 			}),
 		);
 	});

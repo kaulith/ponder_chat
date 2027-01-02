@@ -8,7 +8,7 @@ vi.mock("./api", () => ({
 	unwrap: (call: unknown) => call,
 }));
 
-const { askViewer, counts, refreshCounts, scope, settingsOpen, viewer, viewerError } = await import("./store");
+const { askViewer, counts, refreshCounts, scope, settings, viewer, viewerError } = await import("./store");
 
 const storage = new Map<string, string>();
 const localStorageStub = {
@@ -23,6 +23,9 @@ beforeEach(() => {
 	vi.stubGlobal("location", { assign });
 	viewer.value = undefined;
 	viewerError.value = false;
+	settings.defaultDailyCredits = 0;
+	counts.pendingRequests = 0;
+	counts.invited = 0;
 });
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -79,11 +82,5 @@ describe("refreshCounts", () => {
 	it("loads the sidebar's counts", async () => {
 		await refreshCounts();
 		expect(counts).toEqual({ pendingRequests: 3, invited: 2 });
-	});
-});
-
-describe("settingsOpen", () => {
-	it("starts closed", () => {
-		expect(settingsOpen.value).toBe(false);
 	});
 });

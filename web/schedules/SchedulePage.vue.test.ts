@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, type Slots, type VNode } from "vue";
 import { AUTO_MODEL_ID } from "../../shared/auto-model";
+import { brandName } from "../brand";
 import { dialog } from "../dialogs";
 import { defaultModel, loadModels, models } from "../models";
 import { leaveGuard, leaving, settings } from "../settings/state";
@@ -193,7 +194,21 @@ function makeRun(over: Partial<ScheduleRunView> = {}): ScheduleRunView {
 	};
 }
 function makeWorkspace(id: string, name: string): WorkspaceSummary {
-	return { id, slug: id, orgAccess: "none", name, description: "", icon: null, access: "owner", memberCount: 0, teamCount: 0, pinned: false, dashboards: [], createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" };
+	return {
+		id,
+		slug: id,
+		orgAccess: "none",
+		name,
+		description: "",
+		icon: null,
+		access: "owner",
+		memberCount: 0,
+		teamCount: 0,
+		pinned: false,
+		dashboards: [],
+		createdAt: "2026-12-01T00:00:00Z",
+		updatedAt: "2026-12-01T00:00:00Z",
+	};
 }
 
 /** The server as the mocks see it: an update answers the schedule changed, and the list has it. */
@@ -220,7 +235,8 @@ type Wrapper = VueWrapper | ReturnType<VueWrapper["find"]>;
 const button = (wrapper: Wrapper, label: string) => wrapper.find(`[data-stub="Button"][data-label="${label}"]`);
 const fieldInput = (wrapper: Wrapper, stub: string, label: string) => wrapper.find<HTMLInputElement>(`[data-stub="${stub}"][data-label="${label}"] > input`);
 const fieldValue = (wrapper: Wrapper, stub: string, label: string): unknown => JSON.parse(fieldInput(wrapper, stub, label).element.value);
-const fieldOptions = (wrapper: Wrapper, stub: string, label: string): unknown => JSON.parse(wrapper.find(`[data-stub="${stub}"][data-label="${label}"]`).attributes("data-options") ?? "null");
+const fieldOptions = (wrapper: Wrapper, stub: string, label: string): unknown =>
+	JSON.parse(wrapper.find(`[data-stub="${stub}"][data-label="${label}"]`).attributes("data-options") ?? "null");
 async function setField(wrapper: Wrapper, stub: string, label: string, value: unknown) {
 	const input = fieldInput(wrapper, stub, label);
 	input.element.value = JSON.stringify(value);
@@ -544,7 +560,10 @@ describe("SchedulePage, a saved schedule", () => {
 	});
 
 	it("keeps a model that is not in the list, and lists the workspaces", async () => {
-		models.value = [{ id: AUTO_MODEL_ID, name: "Auto" }, { id: "openai/gpt", name: "GPT" }];
+		models.value = [
+			{ id: AUTO_MODEL_ID, name: "Auto" },
+			{ id: "openai/gpt", name: "GPT" },
+		];
 		workspaces.value = [makeWorkspace("w1", "HR")];
 		schedules.value = [makeSchedule({ model: "old/model", workspaceId: "w1" })];
 		const wrapper = await mountPage("s1");
@@ -685,14 +704,14 @@ describe("SchedulePage, a saved schedule", () => {
 		expect(toast.success).toHaveBeenLastCalledWith("Resumed");
 	});
 
-	it("explains why Ponder paused it, with Resume and the latest run", async () => {
+	it("explains why the app paused it, with Resume and the latest run", async () => {
 		schedules.value = [makeSchedule({ enabled: false, pausedReason: "It failed 3 times in a row. Check the latest run, then resume it." })];
 		serverKeeps(schedules.value[0] ?? makeSchedule());
 		vi.mocked(loadScheduleRuns).mockResolvedValue({ runs: [makeRun({ threadId: "t9" })], nextOffset: null });
 		const wrapper = await mountPage("s1");
 		expect(wrapper.find('[data-slot="schedule-status"]').exists()).toBe(false);
 		const alert = wrapper.find('[data-stub="Alert"]');
-		expect(alert.text()).toContain("Ponder paused this schedule");
+		expect(alert.text()).toContain(`${brandName.value} paused this schedule`);
 		expect(alert.find('[data-slot="description"]').text()).toBe("It failed 3 times in a row.");
 		expect(wrapper.findAll("[data-option]").map((each) => each.text())).toEqual(["Delete"]);
 

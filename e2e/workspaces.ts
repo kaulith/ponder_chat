@@ -117,7 +117,6 @@ async function closeSharing(page: Page) {
 /**
  * The workspace page (`/?w=<slug>`), as a person finds its parts: by their headings and
  * names, so a test says what it does and only this object knows where each part sits.
- * Where things sit is for workspace-layout.spec.ts and workspace-layout-phone.spec.ts.
  */
 export const workspacePage = {
 	view,

@@ -4,7 +4,7 @@
  * `users` table of its own for the connections to reference, and the last test drops the
  * schema: other test files make their own `users`, or use Better Auth's.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -45,6 +45,15 @@ const draft = (input: Partial<NewConnection> = {}): NewConnection => ({
 });
 
 describe.skipIf(!base)("ConnectorStore", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql.literal(schema)} cascade`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("migrates, with the two people the tests use", () =>
 			Effect.gen(function* () {
@@ -185,7 +194,7 @@ describe.skipIf(!base)("ConnectorStore", () => {
 			}),
 		);
 
-		it.effect("deletes a connection, with the person's sign-ins, then the test's schema", () =>
+		it.effect("deletes a connection, with the person's sign-ins", () =>
 			Effect.gen(function* () {
 				const store = yield* ConnectorStore.ConnectorStore;
 				const [mine] = yield* store.listConnections(person);
@@ -193,7 +202,6 @@ describe.skipIf(!base)("ConnectorStore", () => {
 				const sql = yield* PgClient.PgClient;
 				yield* sql`delete from users where id = ${person}`;
 				assert.deepStrictEqual(yield* store.listConnections(person), []);
-				yield* sql`drop schema ${sql.literal(schema)} cascade`;
 			}),
 		);
 	});

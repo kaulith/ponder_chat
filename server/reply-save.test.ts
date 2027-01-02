@@ -232,14 +232,19 @@ describe("saving a reply", () => {
 		assert.equal((message?.parts.find((part) => part.type === "text") as { text?: string } | undefined)?.text, "So far", "a failed reply saves what it wrote");
 	});
 
+	const cpuMs = async <T>(body: () => Promise<T>): Promise<[T, number]> => {
+		const start = process.threadCpuUsage();
+		const value = await body();
+		const used = process.threadCpuUsage(start);
+		return [value, (used.user + used.system) / 1000];
+	};
+
 	test("speed: 10,000 pieces (400 KB) save in well under a second", async () => {
 		const a = streamed("call-a", artifactInput(400_000));
 		assert.ok(a.deltas.length >= 10_000);
-		const started = performance.now();
-		const message = await saved([a.start, ...a.deltas, a.call], true);
-		const took = performance.now() - started;
+		const [message, took] = await cpuMs(() => saved([a.start, ...a.deltas, a.call], true));
 		assert.equal((message?.parts.find((part) => part.type === "tool-write_artifact") as { input?: { content?: string } } | undefined)?.input?.content?.length, 400_000);
-		assert.ok(took < 1_000, `10,000 pieces saved in ${Math.round(took)} ms`);
+		assert.ok(took < 1_000, `10,000 pieces saved in ${Math.round(took)} ms CPU`);
 	});
 
 	test("speed: a 400 KB input, then 20,000 text deltas", async () => {
@@ -247,11 +252,9 @@ describe("saving a reply", () => {
 		// input and all: unjoined, about 10 seconds.
 		const a = streamed("call-a", artifactInput(400_000));
 		const answer = deltas("text", "t2", 20_000);
-		const started = performance.now();
-		const message = await saved([a.start, ...a.deltas, a.call, ...answer], true);
-		const took = performance.now() - started;
+		const [message, took] = await cpuMs(() => saved([a.start, ...a.deltas, a.call, ...answer], true));
 		assert.ok(message?.parts.some((part) => part.type === "text" && part.text.startsWith("w0 w1 ")));
-		assert.ok(took < 1_000, `a 400 KB input and 20,000 text deltas saved in ${Math.round(took)} ms`);
+		assert.ok(took < 1_000, `a 400 KB input and 20,000 text deltas saved in ${Math.round(took)} ms CPU`);
 	});
 
 	test("speed: two 100 KB inputs whose deltas alternate one by one", async () => {
@@ -260,10 +263,8 @@ describe("saving a reply", () => {
 		const alternating = Array.from({ length: Math.max(a.deltas.length, b.deltas.length) }, (_, i) => [a.deltas[i], b.deltas[i]])
 			.flat()
 			.filter(Boolean) as object[];
-		const started = performance.now();
-		await saved([a.start, b.start, ...alternating, a.call, b.call], true);
-		const took = performance.now() - started;
-		assert.ok(took < 1_000, `two alternating 100 KB inputs saved in ${Math.round(took)} ms`);
+		const [, took] = await cpuMs(() => saved([a.start, b.start, ...alternating, a.call, b.call], true));
+		assert.ok(took < 1_000, `two alternating 100 KB inputs saved in ${Math.round(took)} ms CPU`);
 	});
 
 	test("the model Auto picked is saved in the reply's metadata", async () => {

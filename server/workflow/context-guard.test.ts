@@ -71,9 +71,9 @@ describe("ContextGuard.initialMessages", () => {
 	it("refuses a message the summary can't bring under the limit", async () => {
 		const messages = [user("a".repeat(2_000))];
 		summarizer.answer = () => ({ kind: "over-limit", tokens: 600_000, limit: 270_000 });
-		await expect(guardFor(messages).initialMessages("x")).rejects.toThrow(
-			new ContextOverLimitError("This message is too long for Test Model. Shorten it, or attach the text as a file."),
-		);
+		const overLimit = guardFor(messages).initialMessages("x");
+		await expect(overLimit).rejects.toBeInstanceOf(ContextOverLimitError);
+		await expect(overLimit).rejects.toThrow(/Test Model/);
 
 		// Unchanged and still over the limit: refused too.
 		summarizer.answer = () => ({ kind: "unchanged" });
@@ -94,9 +94,13 @@ describe("ContextGuard.initialMessages", () => {
 describe("ContextGuard.beforeCall", () => {
 	it("keeps a call under the trigger as it is, and remembers its estimate", async () => {
 		const messages = [user("hello")];
-		const guard = guardFor(messages, { toolTokens: 7 });
-		expect(await guard.beforeCall("Be brief.", messages, { first: true, measured: 0 })).toBe(messages);
-		expect(guard.estimate.text).toBe(estimate([{ role: "system", content: "Be brief." }, ...messages]).text + 7);
+		const baseGuard = guardFor(messages, { toolTokens: 0 });
+		const withTools = guardFor(messages, { toolTokens: 7 });
+		expect(await baseGuard.beforeCall("Be brief.", messages, { first: true, measured: 0 })).toBe(messages);
+		expect(await withTools.beforeCall("Be brief.", messages, { first: true, measured: 0 })).toBe(messages);
+		// [{"role":"system","content":"Be brief."},{"role":"user","content":"hello"}] is 75 UTF-8 bytes => ceil(75/4) = 19 tokens.
+		expect(baseGuard.estimate.text).toBe(19);
+		expect(withTools.estimate.text).toBe(26);
 		expect(summarizer.requests).toEqual([]);
 	});
 
@@ -112,14 +116,16 @@ describe("ContextGuard.beforeCall", () => {
 		expect(request?.turn).toEqual(estimate(turn));
 
 		// A second call over the trigger is not summarized again: the turn is what it is.
-		await expect(guard.beforeCall("Be brief.", [...earlier, ...turn], { first: false, measured: 0 })).rejects.toThrow(/This reply grew too long for Test Model/);
+		const second = guard.beforeCall("Be brief.", [...earlier, ...turn], { first: false, measured: 0 });
+		await expect(second).rejects.toBeInstanceOf(ContextOverLimitError);
+		await expect(second).rejects.toThrow(/Test Model/);
 		expect(summarizer.requests).toHaveLength(1);
 	});
 
 	it("keeps the messages when the summary of the earlier turns changes nothing, and refuses them over the limit", async () => {
 		const messages = [user("o".repeat(1_000)), reply("old"), user("new")];
 		summarizer.answer = () => ({ kind: "unchanged" });
-		await expect(guardFor(messages).beforeCall("x", messages, { first: true, measured: 0 })).rejects.toThrow(/This message is too long/);
+		await expect(guardFor(messages).beforeCall("x", messages, { first: true, measured: 0 })).rejects.toBeInstanceOf(ContextOverLimitError);
 		expect(summarizer.requests).toHaveLength(1);
 	});
 
@@ -141,10 +147,13 @@ describe("ContextGuard.beforeCall", () => {
 		const kept = await guardFor(messages, { ratio: 1 }).beforeCall("x", messages, { first: true, measured: 0 });
 		expect(kept).toHaveLength(messages.length);
 		const cut = kept[2];
-		expect(cut?.role === "tool" && cut.content[0]?.type === "tool-result" ? cut.content[0].output : undefined).toEqual({
-			type: "text",
-			value: `${"p".repeat(1_000)}…\n[Trimmed: this web_fetch result is from an earlier turn and had 900000 characters. Run the tool again if you need the rest.]`,
-		});
+		const cutOutput = cut?.role === "tool" && cut.content[0]?.type === "tool-result" ? cut.content[0].output : undefined;
+		expect(cutOutput?.type).toBe("text");
+		const cutText = cutOutput?.type === "text" ? cutOutput.value : "";
+		expect(cutText.startsWith("p".repeat(1_000))).toBe(true);
+		expect(cutText).toContain("web_fetch");
+		expect(cutText).toContain("900000");
+		expect(cutText.length).toBeLessThan(2_000);
 		expect(kept[4]).toBe(messages[4]);
 		expect(summarizer.requests).toEqual([]);
 	});
@@ -166,8 +175,14 @@ describe("ContextGuard.beforeCall", () => {
 	});
 
 	it("takes an unknown window as 128,000 tokens", async () => {
+		// messages + "x" is 10 estimated text tokens; 90% of 128,000 is 115,200.
 		const messages = [user("hello")];
-		expect(await guardFor(messages, { window: null }).initialMessages("x")).toBe(messages);
+		expect(await guardFor(messages, { window: null, ratio: 11_520 }).initialMessages("x")).toBe(messages);
+		expect(summarizer.requests).toEqual([]);
+
+		summarizer.answer = () => ({ kind: "compacted", messages: [summary, ...messages], tokens: 10 });
+		expect(await guardFor(messages, { window: null, ratio: 11_521 }).initialMessages("x")).toEqual([summary, ...messages]);
+		expect(summarizer.requests).toHaveLength(1);
 	});
 
 	it("counts deferred binary files by their metadata byte size and reuses initialMessages estimate on step 1", async () => {
@@ -218,7 +233,8 @@ describe("trimOldToolResults", () => {
 	it("cuts long results older than the last two turns, and keeps them cut on the next call", () => {
 		const thread = [...turn("one", "a"), ...turn("two", "b"), ...turn("three", "c")];
 		const trimmed = Context.trimOldToolResults(thread);
-		expect(JSON.stringify(trimmed[2])).toMatch(/Trimmed: this web_fetch result/);
+		expect(JSON.stringify(trimmed[2]).length).toBeLessThan(2_000);
+		expect(JSON.stringify(trimmed[2])).toContain("web_fetch");
 		expect(trimmed.slice(4)).toEqual(thread.slice(4));
 		expect(Context.trimOldToolResults(thread)).toEqual(trimmed);
 		expect(Context.trimOldToolResults(thread.slice(0, 8))).toEqual(thread.slice(0, 8));
@@ -243,7 +259,9 @@ describe("trimResult", () => {
 		] as const) {
 			const trimmed = Context.trimResult(part(output));
 			expect(trimmed.output.type).toBe("text");
-			expect(trimmed.output.type === "text" && trimmed.output.value).toMatch(/^.{1000}…\n\[Trimmed: this run_python result/s);
+			const text = trimmed.output.type === "text" ? trimmed.output.value : "";
+			expect(text.length).toBeLessThan(1_500);
+			expect(text).toContain("run_python");
 		}
 	});
 
@@ -264,7 +282,6 @@ describe("turnsStart", () => {
 		expect(Context.turnsStart(roles, 4)).toBe(0);
 		expect(Context.turnsStart(["user"], 2)).toBe(0);
 		expect(Context.turnsStart([], 1)).toBe(0);
-		expect(Context.WHOLE_TURNS).toBe(2);
 	});
 });
 

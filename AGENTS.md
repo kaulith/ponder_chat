@@ -33,6 +33,8 @@ Follow [Release Ponder Chat](README.md#release-ponder-chat) for every version, i
 
 ## Test Suite Discipline & Evidence-Based Pruning
 
+Read [`TESTS.md`](TESTS.md) before creating, modifying, or reviewing any test.
+
 Every time you fix a failing test, log it in [`docs/test-failure-log.md`](docs/test-failure-log.md) as either:
 
 - **`caught-regression`**: the test caught a real behavioral bug, broken contract, or race condition.

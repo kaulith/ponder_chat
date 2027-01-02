@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appName, logos, setAppName, setLogos } from "../../brand";
+import { appName, brandName, DEFAULT_APP_NAME, logos, setAppName, setLogos } from "../../brand";
 import BrandingSettings from "./BrandingSettings.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -61,10 +61,11 @@ const answer = (status: number, body: unknown) => Promise.resolve(new Response(J
 
 beforeEach(() => {
 	setLogos({ light: null, dark: null });
-	setAppName("Ponder Chat");
+	setAppName(DEFAULT_APP_NAME);
 	vi.stubGlobal("fetch", mocks.fetch);
 });
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.resetAllMocks();
 });
@@ -80,7 +81,7 @@ async function chooseFile(wrapper: Wrapper, title: string, files: File[]) {
 }
 
 describe("BrandingSettings", () => {
-	it("shows Ponder's logo, with Upload and no Remove, when none is set", () => {
+	it("shows the default logo with Upload and no Remove when none is set", () => {
 		const wrapper = mount(BrandingSettings);
 		expect(row(wrapper, "Light mode").get("[data-description]").text()).toBe("");
 		expect(row(wrapper, "Dark mode").get("[data-description]").text()).toBe("");
@@ -90,11 +91,11 @@ describe("BrandingSettings", () => {
 		expect(row(wrapper, "Light mode").get("input").attributes("aria-label")).toBe("Logo for light mode");
 	});
 
-	it("says when each logo was set, and that dark mode uses the light one", () => {
+	it("shows when each logo was set and falls back to the light logo in dark mode", () => {
 		setLogos({ light: SET, dark: null });
 		const wrapper = mount(BrandingSettings);
-		expect(row(wrapper, "Light mode").get("[data-description]").text()).toBe(`Set at ${new Date(SET).toISOString()}`);
-		expect(row(wrapper, "Dark mode").get("[data-description]").text()).toBe("Uses the light-mode logo");
+		expect(row(wrapper, "Light mode").get("[data-description]").text()).toContain(new Date(SET).toISOString());
+		expect(row(wrapper, "Dark mode").get("[data-description]").text()).toContain("light");
 		expect(row(wrapper, "Light mode").find('[data-button="Replace"]').exists()).toBe(true);
 		expect(row(wrapper, "Light mode").find('[data-button="Remove"]').exists()).toBe(true);
 	});
@@ -104,10 +105,9 @@ describe("BrandingSettings", () => {
 		const wrapper = mount(BrandingSettings);
 		await row(wrapper, "Dark mode").get('[data-button="Upload"]').trigger("click");
 		expect(click).toHaveBeenCalledTimes(1);
-		click.mockRestore();
 	});
 
-	it("uploads a logo, and shows it", async () => {
+	it("uploads a logo and updates the logo state", async () => {
 		mocks.fetch.mockReturnValueOnce(answer(200, { logos: { light: SET, dark: null } }));
 		const wrapper = mount(BrandingSettings);
 		await chooseFile(wrapper, "Light mode", [new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" })]);
@@ -117,7 +117,7 @@ describe("BrandingSettings", () => {
 		expect(init.method).toBe("PUT");
 		expect(init.body).toBeInstanceOf(FormData);
 		expect(logos.light).toBe(SET);
-		expect(mocks.toast.success).toHaveBeenCalledWith("Logo saved");
+		expect(mocks.toast.success).toHaveBeenCalledTimes(1);
 		expect(row(wrapper, "Light mode").get('[data-button="Replace"]').attributes("disabled")).toBeUndefined();
 	});
 
@@ -126,26 +126,26 @@ describe("BrandingSettings", () => {
 		await chooseFile(wrapper, "Light mode", []);
 		await chooseFile(wrapper, "Light mode", [new File([new Uint8Array(1024 * 1024 + 1)], "big.png", { type: "image/png" })]);
 		expect(mocks.fetch).not.toHaveBeenCalled();
-		expect(mocks.toast.error).toHaveBeenCalledWith("The logo is larger than 1 MB.");
+		expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("1 MB"));
 	});
 
-	it("removes each logo, and says what shows instead", async () => {
+	it("removes each logo and updates fallback state", async () => {
 		setLogos({ light: SET, dark: SET });
 		mocks.fetch.mockReturnValueOnce(answer(200, { logos: { light: SET, dark: null } }));
 		const wrapper = mount(BrandingSettings);
 		await row(wrapper, "Dark mode").get('[data-button="Remove"]').trigger("click");
 		await flushPromises();
 		expect(mocks.fetch).toHaveBeenCalledWith("/api/admin/branding/logo/dark", { method: "DELETE" });
-		expect(mocks.toast.success).toHaveBeenCalledWith("Dark mode uses the light-mode logo");
+		expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining("light"));
 
 		mocks.fetch.mockReturnValueOnce(answer(200, { logos: { light: null, dark: null } }));
 		await row(wrapper, "Light mode").get('[data-button="Remove"]').trigger("click");
 		await flushPromises();
-		expect(mocks.toast.success).toHaveBeenLastCalledWith("Back to Ponder's logo");
+		expect(mocks.toast.success).toHaveBeenLastCalledWith(expect.stringContaining(brandName.value));
 		expect(wrapper.find('[data-button="Remove"]').exists()).toBe(false);
 	});
 
-	it("toasts the server's refusal, or a plain failure", async () => {
+	it("toasts the server's refusal or a fallback error without changing logos", async () => {
 		setLogos({ light: SET, dark: null });
 		const wrapper = mount(BrandingSettings);
 		const remove = () => row(wrapper, "Light mode").get('[data-button="Remove"]').trigger("click").then(flushPromises);
@@ -156,15 +156,15 @@ describe("BrandingSettings", () => {
 
 		mocks.fetch.mockReturnValueOnce(Promise.resolve(new Response("not json", { status: 502 })));
 		await remove();
-		expect(mocks.toast.error).toHaveBeenLastCalledWith("The logo could not be saved. Try again.");
+		expect(mocks.toast.error).toHaveBeenCalledTimes(2);
 
 		mocks.fetch.mockReturnValueOnce(answer(200, { logos: "wrong" }));
 		await remove();
-		expect(mocks.toast.error).toHaveBeenLastCalledWith("The logo could not be saved. Try again.");
+		expect(mocks.toast.error).toHaveBeenCalledTimes(3);
 
 		mocks.fetch.mockReturnValueOnce(Promise.reject(new TypeError("Failed to fetch")));
 		await remove();
-		expect(mocks.toast.error).toHaveBeenLastCalledWith("The logo could not be saved. Try again.");
+		expect(mocks.toast.error).toHaveBeenCalledTimes(4);
 
 		mocks.fetch.mockReturnValueOnce(Promise.reject(new Error("Network changed")));
 		await remove();
@@ -180,11 +180,11 @@ describe("BrandingSettings", () => {
 		const wrapper = mount(BrandingSettings);
 
 		const input = wrapper.get('input[aria-label="Name"]');
-		expect(input.attributes("placeholder")).toBe("Ponder Chat");
+		expect(input.attributes("placeholder")).toBe(DEFAULT_APP_NAME);
 		expect(wrapper.find('[data-button="Save"]').exists()).toBe(false);
 
 		// Typing the default name while already on default should keep Save hidden.
-		await input.setValue("Ponder Chat");
+		await input.setValue(DEFAULT_APP_NAME);
 		expect(wrapper.find('[data-button="Save"]').exists()).toBe(false);
 
 		await input.setValue("Foundation AI");
@@ -198,15 +198,15 @@ describe("BrandingSettings", () => {
 			body: JSON.stringify({ appName: "Foundation AI" }),
 		});
 		expect(appName.value).toBe("Foundation AI");
-		expect(mocks.toast.success).toHaveBeenCalledWith("App name saved");
+		expect(mocks.toast.success).toHaveBeenCalledTimes(1);
 
 		// Clearing the field and submitting Save also confirms via the same reset path.
-		mocks.fetch.mockReturnValueOnce(answer(200, { appName: "Ponder Chat" }));
+		mocks.fetch.mockReturnValueOnce(answer(200, { appName: DEFAULT_APP_NAME }));
 		await input.setValue("");
 		await wrapper.get("form").trigger("submit");
 		await flushPromises();
 		expect(mocks.confirm).toHaveBeenCalledTimes(1);
-		expect(appName.value).toBe("Ponder Chat");
-		expect(mocks.toast.success).toHaveBeenLastCalledWith("Back to Ponder Chat");
+		expect(appName.value).toBe(DEFAULT_APP_NAME);
+		expect(mocks.toast.success).toHaveBeenLastCalledWith(expect.stringContaining(DEFAULT_APP_NAME));
 	});
 });

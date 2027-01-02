@@ -11,8 +11,7 @@ import * as PdfText from "./pdf-text.ts";
 
 // The service on a runtime of its own: one set of reading slots for every test.
 const runtime = ManagedRuntime.make(PdfText.layer);
-const extractPdfText = (data: Buffer, timeoutMs?: number) =>
-	runtime.runPromise(PdfText.PdfText.use((pdf) => pdf.extract(data, timeoutMs)));
+const extractPdfText = (data: Buffer, timeoutMs?: number) => runtime.runPromise(PdfText.PdfText.use((pdf) => pdf.extract(data, timeoutMs)));
 
 const FIRST = "The quick brown fox jumps over the lazy dog, twice.";
 const SECOND = "Pack my box with five dozen liquor jugs, and then rest.";
@@ -48,9 +47,11 @@ describe("reading a PDF's text", () => {
 
 	test("two PDFs are read at once, and the others wait", async () => {
 		const start = performance.now();
-		const ends = await Promise.all(Array.from({ length: 6 }, () => extractPdfText(SLOW, 500).catch(() => performance.now() - start)));
-		// Three pairs, each stopped after half a second.
-		assert.deepEqual(ends.map((end) => Math.round(Number(end) / 500)), [1, 1, 2, 2, 3, 3]);
+		const ends = await Promise.all(Array.from({ length: 6 }, () => extractPdfText(SLOW, 400).catch(() => performance.now() - start)));
+		const sorted = ends.map(Number).sort((a, b) => a - b);
+		// With 2 worker slots and a 400ms timeout, 6 stuck PDFs complete in 3 sequential waves of 2.
+		assert.ok(sorted[2] - sorted[0] >= 250, `wave 2 should wait for wave 1: ${sorted.map(Math.round).join(", ")}`);
+		assert.ok(sorted[4] - sorted[2] >= 250, `wave 3 should wait for wave 2: ${sorted.map(Math.round).join(", ")}`);
 	}, 20_000);
 
 	test("a usual PDF is still read after the slow ones", async () => {

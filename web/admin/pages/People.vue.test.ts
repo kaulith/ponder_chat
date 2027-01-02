@@ -37,17 +37,26 @@ const kit = vi.hoisted(() => {
 			defineComponent({
 				name,
 				inheritAttrs: false,
-				setup: (_, { attrs, slots }) => () => {
-					const given = both(attrs);
-					seen.set(name, given);
-					return render(given, slots);
-				},
+				setup:
+					(_, { attrs, slots }) =>
+					() => {
+						const given = both(attrs);
+						seen.set(name, given);
+						return render(given, slots);
+					},
 			});
 		const generic = (name: string) =>
 			component(name, (attrs, slots) =>
 				h(
 					"div",
-					{ ...data(attrs), class: attrs.class, "data-stub": name, "data-route": text(attrs.route), "aria-label": text(attrs["aria-label"]), onClick: (event: Event) => invoke(attrs.onClick, event) },
+					{
+						...data(attrs),
+						class: attrs.class,
+						"data-stub": name,
+						"data-route": text(attrs.route),
+						"aria-label": text(attrs["aria-label"]),
+						onClick: (event: Event) => invoke(attrs.onClick, event),
+					},
 					[...texts(attrs), ...list(attrs.items).map((item) => h("span", { "data-item": "" }, text(item.label))), ...all(slots)],
 				),
 			);
@@ -112,7 +121,13 @@ const kit = vi.hoisted(() => {
 				action ? h("button", { "data-action": "primary", onClick: () => invoke(action.onClick) }, text(action.label)) : null,
 			]);
 		});
-		const ListRows = component("ListRows", (attrs, slots) => h("div", { "data-stub": "ListRows" }, list(attrs.items).flatMap((item) => slots.default?.({ item }) ?? [])));
+		const ListRows = component("ListRows", (attrs, slots) =>
+			h(
+				"div",
+				{ "data-stub": "ListRows" },
+				list(attrs.items).flatMap((item) => slots.default?.({ item }) ?? []),
+			),
+		);
 		return {
 			generic,
 			input,
@@ -209,7 +224,16 @@ function personOf(overrides: Partial<Person> = {}): Person {
 }
 const PEOPLE = [
 	personOf(),
-	personOf({ id: "u2", name: "Grace Hopper", email: "grace@example.com", role: "admin", note: "Finance", week: 90, lastActive: "2026-12-01T10:00:00.000Z", today: { used: 50, limit: 50, extra: 0 } }),
+	personOf({
+		id: "u2",
+		name: "Grace Hopper",
+		email: "grace@example.com",
+		role: "admin",
+		note: "Finance",
+		week: 90,
+		lastActive: "2026-12-01T10:00:00.000Z",
+		today: { used: 50, limit: 50, extra: 0 },
+	}),
 	personOf({ id: "bob@example.com", name: "Bob", email: "bob@example.com", status: "invited", week: 0, lastActive: null, joinedAt: null }),
 	personOf({ id: "u4", name: "Mallory", email: "mallory@example.com", status: "banned", week: 5, lastActive: "2026-11-20T10:00:00.000Z" }),
 ];
@@ -239,7 +263,7 @@ function open() {
 	wrapper = mount(People, { global: { components: { RouterLink: RouterLinkStub } } });
 	return wrapper;
 }
-const names = (w: VueWrapper) => w.findAll('[data-stub="ListRow"] span.truncate.text-base').map((node) => node.text());
+const names = (w: VueWrapper) => w.findAll('[data-stub="ListRow"] [data-stub="Avatar"] [data-attr="label"]').map((node) => node.text());
 const sortHeader = (w: VueWrapper, label: string) => {
 	const found = w.findAll('[data-stub="ListHeaderCellSort"]').find((node) => node.text() === label);
 	if (!found) throw new Error(`No sort header ${label}`);
@@ -248,6 +272,7 @@ const sortHeader = (w: VueWrapper, label: string) => {
 
 beforeEach(() => {
 	isMobile.value = false;
+	settings.defaultDailyCredits = 50;
 	vi.clearAllMocks();
 	kit.seen.clear();
 });
@@ -412,7 +437,9 @@ describe("People page", () => {
 		expect(w.findAll('[data-stub="ListRow"]').map((row) => row.attributes("data-route"))).toEqual(["/people/u1", "/people/u2", "/people/u4", "/people/bob%40example.com"]);
 		expect(w.text()).toContain("Not signed in yet");
 		expect(w.text()).toContain("Active");
-		expect(w.findAll(".text-ink-red-6").map((node) => node.text())).toEqual(["50"]);
+		const mobileRows = w.findAll('[data-stub="ListRow"]');
+		expect(mobileRows[0]?.text()).toContain("12 / 50");
+		expect(mobileRows[1]?.text()).toContain("50 / 50");
 		expect(w.findAll('[data-stub="StatusBadge"]')).toHaveLength(2);
 		expect(w.findAll('[data-stub="Badge"]')).toHaveLength(1);
 

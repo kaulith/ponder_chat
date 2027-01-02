@@ -2,6 +2,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { displayName } from "../../../shared/display-name";
+import { adminTitle, DEFAULT_APP_NAME, setAppName } from "../../brand";
 import type { Viewer } from "../api";
 import { isMobile } from "../lib/viewport";
 import { settingsOpen, viewer } from "../store";
@@ -17,8 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent, h } = await import("vue");
-	const items = (list: unknown) =>
-		(list as MenuItem[]).map((item) => h("button", { type: "button", "data-item": item.label, onClick: () => item.onClick?.() }, item.label));
+	const items = (list: unknown) => (list as MenuItem[]).map((item) => h("button", { type: "button", "data-item": item.label, onClick: () => item.onClick?.() }, item.label));
 	const Dropdown = defineComponent({
 		props: { options: Array },
 		setup(props, { slots }) {
@@ -50,8 +50,7 @@ vi.mock("../store", async () => {
 	return { viewer, scope: computed(() => viewer.value?.user.adminScope ?? null), settingsOpen: ref(false) };
 });
 
-const viewerOf = (adminScope: "org" | "team" | null, name = "Ana Lima"): Viewer =>
-	({ user: { id: "u1", name, email: "ana@example.org", adminScope } }) as unknown as Viewer;
+const viewerOf = (adminScope: "org" | "team" | null, name = "Ana Lima"): Viewer => ({ user: { id: "u1", name, email: "ana@example.org", adminScope } }) as unknown as Viewer;
 
 const mountMenu = (compact = false) => mount(AccountMenu, { props: { compact } });
 const labels = (wrapper: ReturnType<typeof mountMenu>) => wrapper.findAll("[data-item]").map((item) => item.text());
@@ -65,13 +64,14 @@ afterEach(() => {
 	viewer.value = undefined;
 	isMobile.value = false;
 	settingsOpen.value = false;
+	setAppName(DEFAULT_APP_NAME);
 });
 
 describe("AccountMenu", () => {
 	it("is the sidebar header with the admin's name, and opens the settings dialog", async () => {
 		viewer.value = viewerOf("org");
 		const wrapper = mountMenu();
-		expect(wrapper.get("header").attributes("data-title")).toBe("Ponder Admin");
+		expect(wrapper.get("header").attributes("data-title")).toBe(adminTitle.value);
 		expect(wrapper.get("header").attributes("data-subtitle")).toBe("Ana Lima");
 		expect(labels(wrapper)).toEqual(["Settings", "Back to chat", "Theme", "Sign out"]);
 

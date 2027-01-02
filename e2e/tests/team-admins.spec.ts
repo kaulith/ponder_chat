@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import { DEFAULT_APP_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
-import { expect, jsonOf, signIn, test, uniqueEmail } from "../fixtures.ts";
+import { accountMenu, expect, jsonOf, signIn, test, uniqueEmail } from "../fixtures.ts";
 import { newPerson } from "../workspaces.ts";
 
 /**
@@ -29,10 +30,7 @@ test("a team admin opens /admin from the chat and sees only their teams", async 
 	// Unified Settings dialog: team admin opens Settings > Teams inline (no separate Admin menu item),
 	// manages their team inside the dialog, and sees no org-admin sections.
 	await lead.page.goto("/");
-	await lead.page
-		.getByRole("button", { name: /Ponder Chat/ })
-		.first()
-		.click();
+	await accountMenu(lead.page).click();
 	await expect(lead.page.getByRole("menuitem", { name: "Admin" })).toHaveCount(0);
 	await lead.page.getByRole("menuitem", { name: "Settings" }).click();
 	const settings = lead.page.getByRole("dialog", { name: "Settings" });
@@ -60,10 +58,7 @@ test("a team admin opens /admin from the chat and sees only their teams", async 
 	// A person who admins no team sees no Admin item.
 	const plain = await newPerson(browser, db, fake, "no team");
 	await plain.page.goto("/");
-	await plain.page
-		.getByRole("button", { name: /Ponder Chat/ })
-		.first()
-		.click();
+	await accountMenu(plain.page).click();
 	await expect(plain.page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
 	await expect(plain.page.getByRole("menuitem", { name: "Admin" })).toHaveCount(0);
 	await Promise.all([lead.context.close(), plain.context.close()]);
@@ -102,7 +97,7 @@ test("a team admin adds people by email, invites a new email, and cancels the in
 	await expect(inviteRow(lead.page, newcomer)).toBeVisible();
 	await expect(inviteRow(lead.page, newcomer).getByRole("button", { name: /Role for .*: Team admin/ })).toBeVisible();
 	const invite = await fake.email(newcomer);
-	expect(invite.subject).toBe("You are invited to Ponder Chat");
+	expect(invite.subject).toBe(`You are invited to ${DEFAULT_APP_NAME}`);
 	expect(invite.text).toContain(`invited you to the team “${name}”`);
 	const [allowed] = await db<{ team_only: boolean }[]>`select team_only from allowed_emails where email = ${newcomer}`;
 	expect(allowed?.team_only).toBe(true);

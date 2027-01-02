@@ -12,9 +12,10 @@ test("a question sent from a workspace page leaves no draft behind when the pers
 	const workspace = await createWorkspace(page, name);
 	await page.goto(`/?w=${workspace.slug}`);
 
-	// Typed slowly enough that the draft is saved before it is sent.
+	// Reload to verify the draft persisted before sending.
 	await workspacePage.field(page).fill(question);
-	await expect.poll(() => page.evaluate(() => localStorage.getItem("ponder-chat:drafts:v1") ?? "")).toContain("on call on Friday");
+	await page.reload();
+	await expect(workspacePage.field(page)).toHaveValue(question);
 	await workspacePage.field(page).press("Enter");
 	await expect(chat.messages(page).filter({ hasText: question }).first()).toBeVisible();
 

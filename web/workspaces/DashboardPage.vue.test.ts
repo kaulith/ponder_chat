@@ -171,6 +171,7 @@ beforeEach(() => {
 afterEach(() => {
 	wrapper?.unmount();
 	wrapper = undefined;
+	sidebarChange.value = undefined;
 	workspaces.value = [];
 	me.value = null;
 	vi.clearAllMocks();

@@ -519,9 +519,11 @@ test("11. a person who can only ask opens a document in the side viewer; a perso
 		await row(asker.page, "report.pdf").getByRole("button", { name: "report.pdf" }).click();
 		await expect(panel.getByRole("heading", { name: "report.pdf" })).toBeVisible();
 		const first = panel.getByRole("img", { name: "Page 1 of 2" });
-		await expect(first.locator("canvas")).toBeVisible();
-		// Drawn: its loading skeleton is gone.
-		await expect(first.locator(".fui-skeleton")).toHaveCount(0);
+		const canvas = first.locator("canvas");
+		await expect(canvas).toBeVisible();
+		// Drawn onto the canvas, with its loading placeholder gone.
+		await expect(first.locator('[aria-hidden="true"]')).toHaveCount(0);
+		await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width > 0 && el.height > 0)).toBe(true);
 		await asker.page.keyboard.press("Escape");
 		await expect(panel).toHaveCount(0);
 	});

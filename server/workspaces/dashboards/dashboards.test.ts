@@ -1158,7 +1158,7 @@ describe.skipIf(!base)("workspace Dashboards", () => {
 			await workspaces((s) => s.setMember(actor("ana"), workspaceId, who.fay, "edit"));
 			await signIn("fay", workspaceId, connectorId, "limits-fay");
 			const RateLimits = await import("../../limits/RateLimits.ts");
-			await runPromise(RateLimits.RateLimits.use((limits) => Effect.forEach(Array.from({ length: 30 }), () => limits.take("connector", who.fay))));
+			await runPromise(RateLimits.RateLimits.use((limits) => Effect.forEach(Array.from({ length: RateLimits.LIMITS.connector[0].max }), () => limits.take("connector", who.fay))));
 			assert.strictEqual((await call("fay", "PATCH", `/api/workspaces/${workspaceId}/dashboards/${dashboard.id}`, { title: "limits renamed" })).status, 429);
 			const launched = await launch("fay", workspaceId, dashboard.id);
 			assert.strictEqual(launched.status, 200);

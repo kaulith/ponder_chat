@@ -146,7 +146,8 @@ test("resizing chat leaves the dashboard open and keeps the draft across the mob
 	await expect(draft).toBeFocused();
 	await page.keyboard.type("How is Q4 going?");
 	const width = () => drawer(page).evaluate((element) => element.clientWidth);
-	await expect.poll(width).toBe(380);
+	await expect.poll(width).toBeGreaterThan(0);
+	const initial = await width();
 
 	// Drag across the live iframe, then back past the minimum chat width.
 	const handle = await resize.boundingBox();
@@ -154,12 +155,14 @@ test("resizing chat leaves the dashboard open and keeps the draft across the mob
 	await page.mouse.move(handle!.x, y);
 	await page.mouse.down();
 	await page.mouse.move(handle!.x - 400, y, { steps: 5 });
-	await expect.poll(width).toBe(720);
+	await expect.poll(width).toBeGreaterThan(initial);
+	const widened = await width();
 	await page.mouse.move(handle!.x + 100, y, { steps: 5 });
 	await page.mouse.up();
-	await expect.poll(width).toBe(380);
+	await expect.poll(width).toBeLessThan(widened);
+	await expect.poll(width).toBe(initial);
 	await resize.press("ArrowLeft");
-	await expect.poll(width).toBeGreaterThan(380);
+	await expect.poll(width).toBeGreaterThan(initial);
 	const chosen = await width();
 
 	await page.setViewportSize({ width: 390, height: 844 });

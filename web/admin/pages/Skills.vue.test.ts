@@ -2,6 +2,7 @@
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkillDetail, SkillSummary } from "../api";
+import { brandName } from "../../brand";
 import { isMobile } from "../lib/viewport";
 import Skills from "./Skills.vue";
 
@@ -36,17 +37,26 @@ const kit = vi.hoisted(() => {
 			defineComponent({
 				name,
 				inheritAttrs: false,
-				setup: (_, { attrs, slots }) => () => {
-					const given = both(attrs);
-					seen.set(name, given);
-					return render(given, slots);
-				},
+				setup:
+					(_, { attrs, slots }) =>
+					() => {
+						const given = both(attrs);
+						seen.set(name, given);
+						return render(given, slots);
+					},
 			});
 		const generic = (name: string) =>
 			component(name, (attrs, slots) =>
 				h(
 					"div",
-					{ ...data(attrs), class: attrs.class, "data-stub": name, "data-route": text(attrs.route), "aria-label": text(attrs["aria-label"]), onClick: (event: Event) => invoke(attrs.onClick, event) },
+					{
+						...data(attrs),
+						class: attrs.class,
+						"data-stub": name,
+						"data-route": text(attrs.route),
+						"aria-label": text(attrs["aria-label"]),
+						onClick: (event: Event) => invoke(attrs.onClick, event),
+					},
 					[...texts(attrs), ...list(attrs.items).map((item) => h("span", { "data-item": "" }, text(item.label))), ...all(slots)],
 				),
 			);
@@ -111,7 +121,13 @@ const kit = vi.hoisted(() => {
 				action ? h("button", { "data-action": "primary", onClick: () => invoke(action.onClick) }, text(action.label)) : null,
 			]);
 		});
-		const ListRows = component("ListRows", (attrs, slots) => h("div", { "data-stub": "ListRows" }, list(attrs.items).flatMap((item) => slots.default?.({ item }) ?? [])));
+		const ListRows = component("ListRows", (attrs, slots) =>
+			h(
+				"div",
+				{ "data-stub": "ListRows" },
+				list(attrs.items).flatMap((item) => slots.default?.({ item }) ?? []),
+			),
+		);
 		return {
 			generic,
 			input,
@@ -183,7 +199,16 @@ vi.mock("../components/NewSkillDialog.vue", async () => ({ default: kit.build(aw
 vi.mock("../../EmptyState.vue", async () => ({ default: kit.build(await import("vue")).generic("EmptyState") }));
 
 function skillOf(overrides: Partial<SkillSummary> = {}): SkillSummary {
-	return { id: 1, name: "meeting-notes", description: "Notes from a meeting", automatic: true, enabled: true, updatedAt: "2026-12-01T10:00:00.000Z", updatedBy: "Grace", ...overrides };
+	return {
+		id: 1,
+		name: "meeting-notes",
+		description: "Notes from a meeting",
+		automatic: true,
+		enabled: true,
+		updatedAt: "2026-12-01T10:00:00.000Z",
+		updatedBy: "Grace",
+		...overrides,
+	};
 }
 const SKILLS = [
 	skillOf(),
@@ -216,7 +241,7 @@ function open() {
 	wrapper = mount(Skills, { global: { components: { RouterLink: RouterLinkStub } } });
 	return wrapper;
 }
-const names = (w: VueWrapper) => w.findAll('[data-stub="ListRows"] p.font-mono, [data-stub="ListRows"] span.font-mono').map((node) => node.text());
+const names = (w: VueWrapper) => w.findAll('[data-stub="ListRow"]').map((row) => row.get('[data-stub="ListCell"]').get("p, span").text());
 
 beforeEach(() => {
 	isMobile.value = false;
@@ -241,11 +266,11 @@ describe("Skills page", () => {
 		expect(w.text()).toContain("When asked 1");
 		expect(w.text()).toContain("Off 1");
 		expect(w.text()).toContain("Grace");
-		expect(w.findAll('[data-stub="Tooltip"]').map((t) => t.find('[data-attr="text"]').text())).toEqual([
-			"Ponder uses it when the description fits. People can also type its name.",
-			"Only when someone types its name in a message.",
-			"Ponder uses it when the description fits. People can also type its name.",
-		]);
+		const tooltips = w.findAll('[data-stub="Tooltip"]').map((t) => t.find('[data-attr="text"]').text());
+		expect(tooltips).toHaveLength(3);
+		expect(tooltips[0]).toContain(brandName.value);
+		expect(tooltips[0]).toBe(tooltips[2]);
+		expect(tooltips[1]).not.toBe(tooltips[0]);
 	});
 
 	it("filters by kind and searches names and descriptions", async () => {
@@ -432,8 +457,14 @@ describe("Skills page", () => {
 		await flushPromises();
 		expect(api.enable).toHaveBeenCalledWith({ param: { id: "2" }, json: { enabled: false } });
 
-		const cell = w.findAll('[data-stub="ListCell"]').find((node) => node.find('[data-stub="Switch"]').exists());
-		await cell?.trigger("click");
+		const row = w.get('[data-stub="ListRow"]');
+		const rowClicked = vi.fn();
+		row.element.addEventListener("click", rowClicked);
+		const cell = row.findAll('[data-stub="ListCell"]').find((node) => node.find('[data-stub="Switch"]').exists());
+		if (!cell) throw new Error("Expected switch cell");
+		await cell.trigger("click");
+		expect(rowClicked).not.toHaveBeenCalled();
+		expect(router.push).not.toHaveBeenCalled();
 
 		await button(w, "New skill").trigger("click");
 		expect(attr("NewSkillDialog", "open")).toBe(true);

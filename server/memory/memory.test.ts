@@ -14,26 +14,38 @@ import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import * as PonderConfig from "../config.ts";
 import * as OpenRouter from "../openrouter/OpenRouter.ts";
 import * as OpenRouterKey from "../openrouter/OpenRouterKey.ts";
 import * as Runs from "../telemetry/Runs.ts";
 import { makeDecisionGate } from "./decision-gate.ts";
-import type { ExtractInput } from "./extract.ts";
+import { MemoryGateFailed } from "./errors.ts";
+import { makeLlmExtractor, type ExtractInput } from "./extract.ts";
 import { makeMemoryMiddleware } from "./middleware.ts";
 import type { MemoryAdapter, MemoryTurn } from "./types.ts";
 
+const GATE_MODEL = "test/gate";
+const WRITER_MODEL = "test/writer";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** The gate's world: OpenRouter answers with `answer`, and `runs` keeps what it is given. */
-function gateWorld(answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<Response, HttpClientError.HttpClientError>) {
+function gateWorld(answer: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<Response, HttpClientError.HttpClientError>, options: { insertFails?: boolean } = {}) {
 	const rows: Runs.RunRow[] = [];
 	const bodies: unknown[] = [];
 	const client = HttpClient.make((request) => {
 		if (request.body._tag === "Uint8Array") bodies.push(JSON.parse(new TextDecoder().decode(request.body.body)));
 		return Effect.map(answer(request), (response) => HttpClientResponse.fromWeb(request, response));
 	});
-	const runs = Runs.Runs.of({ migrate: Effect.void, insert: (row) => Effect.sync(() => void rows.push(row)), put: () => Effect.die("unused"), usageReport: () => Effect.die("unused") });
+	const runs = Runs.Runs.of({
+		migrate: Effect.void,
+		insert: (row) =>
+			options.insertFails === true
+				? Effect.fail(new SqlError({ reason: new ConnectionError({ cause: new Error("db down"), message: "db down" }) }))
+				: Effect.sync(() => void rows.push(row)),
+		put: () => Effect.die("unused"),
+		usageReport: () => Effect.die("unused"),
+	});
 	const key = OpenRouterKey.OpenRouterKey.of({
 		key: Effect.succeed("test-key"),
 		provider: Effect.die("unused"),
@@ -42,9 +54,19 @@ function gateWorld(answer: (request: HttpClientRequest.HttpClientRequest) => Eff
 		save: () => Effect.die("unused"),
 	});
 	const http = Layer.succeed(HttpClient.HttpClient, client);
-	const config = PonderConfig.layerFromEnv({ OPENROUTER_BASE_URL: "http://fake.test/api" });
-	const layer = Layer.mergeAll(OpenRouter.layer.pipe(Layer.provide(Layer.merge(http, config))), http, config, Layer.succeed(Runs.Runs, runs), Layer.succeed(OpenRouterKey.OpenRouterKey, key));
-	return { rows, bodies, gate: makeDecisionGate.pipe(Effect.provide(layer)) };
+	const config = PonderConfig.layerFromEnv({
+		OPENROUTER_BASE_URL: "http://fake.test/api",
+		PONDER_MEMORY_GATE_MODEL: GATE_MODEL,
+		PONDER_MEMORY_MODEL: WRITER_MODEL,
+	});
+	const layer = Layer.mergeAll(
+		OpenRouter.layer.pipe(Layer.provide(Layer.merge(http, config))),
+		http,
+		config,
+		Layer.succeed(Runs.Runs, runs),
+		Layer.succeed(OpenRouterKey.OpenRouterKey, key),
+	);
+	return { rows, bodies, layer, gate: makeDecisionGate.pipe(Effect.provide(layer)) };
 }
 
 const input: ExtractInput = {
@@ -56,15 +78,15 @@ const input: ExtractInput = {
 describe("the decision gate", () => {
 	it.effect("asks the decision model, says yes above 50%, and records its run", () =>
 		Effect.gen(function* () {
-			const world = gateWorld(() => Effect.succeed(json({ answers: { save: { noul: 0.83 }, refuse: { noul: 0.7 } }, usage: { cost: 0.000007, input_tokens: 120, output_tokens: 0 } })));
+			const world = gateWorld(() =>
+				Effect.succeed(json({ answers: { save: { noul: 0.83 }, refuse: { noul: 0.7 } }, usage: { cost: 0.000007, input_tokens: 120, output_tokens: 0 } })),
+			);
 			const gate = yield* world.gate;
 			const verdict = yield* gate(input);
-			assert.deepStrictEqual(verdict, {
-				save: true,
-				reason: "Worth remembering (83% sure)",
-				refuse: ["a secret, contact or ID details, health details, or details about another person"],
-				model: "perplexity/pplx-decider-v1.2",
-			});
+			assert.isTrue(verdict.save);
+			assert.strictEqual(verdict.model, GATE_MODEL);
+			assert.include(verdict.reason, "83%");
+			assert.isAbove(verdict.refuse.length, 0);
 			// The turn goes in `state`, apart from the questions.
 			const [body] = world.bodies as { state: unknown; questions: Record<string, unknown> }[];
 			assert.deepStrictEqual(body.state, { saved_memories: ["Lives in Pune."], person_said: "I am a nurse", assistant_replied: "Noted." });
@@ -79,7 +101,9 @@ describe("the decision gate", () => {
 		Effect.gen(function* () {
 			const gate = yield* gateWorld(() => Effect.succeed(json({ answers: { save: { noul: 0.1 } } }))).gate;
 			const verdict = yield* gate(input);
-			assert.deepStrictEqual([verdict.save, verdict.reason, verdict.refuse], [false, "Nothing lasting (90% sure)", []]);
+			assert.isFalse(verdict.save);
+			assert.include(verdict.reason, "90%");
+			assert.deepStrictEqual(verdict.refuse, []);
 		}),
 	);
 
@@ -87,19 +111,51 @@ describe("the decision gate", () => {
 		Effect.gen(function* () {
 			const failing = yield* gateWorld(() => Effect.succeed(json({ error: { message: "upstream said: I am a nurse" } }, 503))).gate;
 			const error = yield* Effect.flip(failing(input));
-			assert.strictEqual(error.message, "Memory gate (perplexity/pplx-decider-v1.2): HTTP 503");
+			assert.instanceOf(error, MemoryGateFailed);
+			assert.strictEqual(error.model, GATE_MODEL);
+			assert.include(error.problem, "503");
+			assert.notInclude(error.message, "I am a nurse");
 			// An answer without a probability is no decision either.
 			const empty = yield* gateWorld(() => Effect.succeed(json({ answers: { save: { noul: "high" } } }))).gate;
-			assert.strictEqual((yield* Effect.flip(empty(input))).message, "Memory gate (perplexity/pplx-decider-v1.2): HTTP 200");
+			const badAnswer = yield* Effect.flip(empty(input));
+			assert.instanceOf(badAnswer, MemoryGateFailed);
+			assert.include(badAnswer.problem, "200");
 		}),
 	);
 
-	it.effect("fails with fetch's own words when OpenRouter can't be reached", () =>
+	it.effect("fails when OpenRouter can't be reached", () =>
 		Effect.gen(function* () {
 			const gate = yield* gateWorld((request) =>
 				Effect.fail(new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, cause: new TypeError("fetch failed") }) })),
 			).gate;
-			assert.strictEqual((yield* Effect.flip(gate(input))).message, "Memory gate (perplexity/pplx-decider-v1.2): fetch failed");
+			const error = yield* Effect.flip(gate(input));
+			assert.instanceOf(error, MemoryGateFailed);
+			assert.strictEqual(error.model, GATE_MODEL);
+			assert.include(error.problem, "fetch failed");
+		}),
+	);
+
+	it.effect("logs when its run can't be recorded, and still answers", () => {
+		const logs = capturedLogs();
+		return Effect.gen(function* () {
+			const world = gateWorld(() => Effect.succeed(json({ answers: { save: { noul: 0.2 }, refuse: null } })), { insertFails: true });
+			const gate = yield* world.gate;
+			const verdict = yield* gate({ ...input, scope: { threadId: "t1" } }).pipe(Effect.provide(logs.layer));
+			assert.isFalse(verdict.save);
+			assert.strictEqual(verdict.model, GATE_MODEL);
+			assert.deepStrictEqual(verdict.refuse, []);
+			assert.lengthOf(logs.lines, 1);
+			assert.include(logs.lines[0] ?? "", "db down");
+		});
+	});
+
+	it.effect("wires the default extractor so a gate no returns no operations without calling the writer", () =>
+		Effect.gen(function* () {
+			const world = gateWorld(() => Effect.succeed(json({ answers: { save: { noul: 0.1 } } })));
+			const extract = yield* makeLlmExtractor.pipe(Effect.provide(world.layer));
+			const decision = yield* extract(input);
+			assert.deepStrictEqual(decision.operations, []);
+			assert.strictEqual(decision.model, GATE_MODEL);
 		}),
 	);
 });
@@ -122,7 +178,14 @@ function heldAdapter(release: Deferred.Deferred<void>) {
 	const adapter: MemoryAdapter<Error> = {
 		id: "test",
 		recall: (_scope, query) => (query === "fail" ? Effect.fail(new Error("index down")) : Effect.succeed({ systemPrompt: `recalled for ${query}` })),
-		save: (_scope, turn) => Effect.as(Deferred.await(release), (saved.push(turn), turn.user === "fail" ? [{ ok: false, error: "no room" }] : [{ ok: true }])),
+		save: (_scope, turn) =>
+			Effect.andThen(
+				Deferred.await(release),
+				Effect.sync(() => {
+					saved.push(turn);
+					return turn.user === "fail" ? [{ ok: false, error: "no room" }] : [{ ok: true }];
+				}),
+			),
 	};
 	return { saved, adapter };
 }
@@ -139,7 +202,8 @@ describe("the memory middleware", () => {
 			assert.strictEqual(yield* memory.recall(ctx, messages("hiking")), "recalled for hiking");
 			assert.strictEqual(yield* memory.recall(ctx, []), "");
 			assert.strictEqual(yield* memory.recall(ctx, messages("fail")).pipe(Effect.provide(logs.layer)), "");
-			assert.deepStrictEqual(logs.lines, ["memory:test: recall failed: index down"]);
+			assert.lengthOf(logs.lines, 1);
+			assert.include(logs.lines[0] ?? "", "index down");
 		}).pipe(Effect.scoped),
 	);
 
@@ -166,6 +230,31 @@ describe("the memory middleware", () => {
 		}).pipe(Effect.scoped),
 	);
 
+	it.live("saves two replies of one thread side by side, and settles when both end, or at the timeout", () =>
+		Effect.gen(function* () {
+			const release = yield* Deferred.make<void>();
+			const { saved, adapter } = heldAdapter(release);
+			const memory = yield* makeMemoryMiddleware({ adapter, scope });
+			assert.strictEqual(memory.name, "memory:test");
+			const turn = (user: string, reply: string, id: string): UIMessage[] => [
+				{ id: `u-${id}`, role: "user", parts: [{ type: "text", text: user }] },
+				{ id, role: "assistant", parts: [{ type: "step-start" }, { type: "text", text: reply }] },
+			];
+			yield* memory.save(ctx, turn("I am a nurse", "Noted.", "a1"));
+			yield* memory.save(ctx, turn("I live in Pune", "Noted.", "a2"));
+			// The timeout passes with both still running.
+			yield* memory.settled(ctx.threadId, "1 millis");
+			assert.deepStrictEqual(saved, []);
+			const settling = yield* Effect.forkChild(memory.settled(ctx.threadId));
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(settling);
+			assert.deepStrictEqual(saved.map((each) => each.user).sort(), ["I am a nurse", "I live in Pune"]);
+			// Nothing runs: it ends at once.
+			yield* memory.settled(ctx.threadId);
+			yield* memory.settled("another-thread");
+		}).pipe(Effect.scoped, Effect.provide(Logger.layer([]))),
+	);
+
 	it.effect("logs a save that fails, and never fails itself", () => {
 		const logs = capturedLogs();
 		return Effect.gen(function* () {
@@ -175,7 +264,8 @@ describe("the memory middleware", () => {
 			const memory = yield* makeMemoryMiddleware({ adapter, scope });
 			yield* memory.save(ctx, messages("fail", "Ok."));
 			yield* memory.settled(ctx.threadId);
-			assert.deepStrictEqual(logs.lines, ["memory:test: save failed: no room"]);
+			assert.lengthOf(logs.lines, 1);
+			assert.include(logs.lines[0] ?? "", "no room");
 		}).pipe(Effect.scoped, Effect.provide(logs.layer));
 	});
 });

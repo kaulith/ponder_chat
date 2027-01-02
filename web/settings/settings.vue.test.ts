@@ -138,8 +138,6 @@ const mocks = vi.hoisted(() => ({
 	signOut: vi.fn<() => Promise<void>>(),
 	usage: vi.fn<() => Promise<unknown>>(),
 	teams: vi.fn<() => Promise<unknown>>(),
-	consents: vi.fn<() => Promise<unknown>>(),
-	revokeConsent: vi.fn<(id: string) => Promise<unknown>>(),
 	loadConnectors: vi.fn<() => Promise<void>>(),
 	loadSchedules: vi.fn<() => Promise<void>>(),
 }));
@@ -200,12 +198,6 @@ vi.mock("../api", async () => {
 			api: {
 				credits: { usage: { $get: () => mocks.usage() } },
 				teams: { mine: { $get: () => mocks.teams() } },
-				oauth: {
-					consents: {
-						$get: () => mocks.consents(),
-						":id": { $delete: ({ param }: { param: { id: string } }) => mocks.revokeConsent(param.id) },
-					},
-				},
 			},
 		},
 	};
@@ -228,9 +220,8 @@ vi.mock("../admin/components/AdminGuide.vue", () => ({ __esModule: true, default
 vi.mock("../admin/store", () => ({ counts: { pendingRequests: 2, invited: 3 }, guideTeams: { value: [] }, refreshCounts: () => Promise.resolve() }));
 
 import { ApiError } from "../api";
-import AccountPanel from "./AccountPanel.vue";
+import { brandName } from "../brand";
 import MemoryPanel from "./MemoryPanel.vue";
-import PanelHeader from "./PanelHeader.vue";
 import SettingsModal from "./SettingsModal.vue";
 import SettingsPlaceholder from "./SettingsPlaceholder.vue";
 import { leaveGuard, settings } from "./state";
@@ -293,8 +284,6 @@ beforeEach(() => {
 	mocks.refreshCredits.mockResolvedValue(undefined);
 	mocks.loadConnectors.mockResolvedValue(undefined);
 	mocks.loadSchedules.mockResolvedValue(undefined);
-	mocks.consents.mockResolvedValue({ consents: [] });
-	mocks.revokeConsent.mockResolvedValue({ ok: true });
 	threadList.value = [{ id: "t1", title: "Planning chat" } as unknown as ThreadSummary];
 	meRef.value = ME;
 	vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -522,81 +511,16 @@ describe("TeamsPanel", () => {
 	});
 });
 
-describe("AccountPanel", () => {
-	it("says who is signed in, signs out, and manages connected OAuth apps", async () => {
-		mocks.consents.mockResolvedValue({
-			consents: [
-				{
-					id: "con-1",
-					clientId: "claude",
-					clientName: "Claude Code",
-					clientUri: "https://claude.ai",
-					scopes: ["openid", "offline_access", "mcp:read", "mcp:write"],
-					createdAt: "2026-12-01T00:00:00.000Z",
-					updatedAt: "2026-12-02T00:00:00.000Z",
-				},
-			],
-		});
-		const wrapper = mount(AccountPanel);
-		await flushPromises();
-		expect(wrapper.text()).toContain("Signed in as");
-		expect(wrapper.text()).toContain("Claude Code");
-		expect(wrapper.text()).toContain("Read");
-		expect(wrapper.text()).toContain("Write");
-
-		const buttons = wrapper.findAll("[data-stub=Button]");
-		await buttons.find((b) => b.text().includes("Sign out"))?.trigger("click");
-		expect(mocks.signOut).toHaveBeenCalled();
-
-		await buttons.find((b) => b.text().includes("Disconnect"))?.trigger("click");
-		await flushPromises();
-		expect(mocks.revokeConsent).toHaveBeenCalledWith("con-1");
-		expect(wrapper.text()).toContain("No external apps connected.");
-	});
-
-	it("keeps the connected apps list visible on disconnect failure and refreshes when already removed", async () => {
-		const consent = {
-			id: "con-1",
-			clientId: "claude",
-			clientName: "Claude Code",
-			clientUri: "https://claude.ai",
-			scopes: ["mcp:read"],
-			createdAt: "2026-12-01T00:00:00.000Z",
-			updatedAt: "2026-12-02T00:00:00.000Z",
-		};
-		mocks.consents.mockResolvedValueOnce({ consents: [consent] }).mockResolvedValueOnce({ consents: [] });
-		mocks.revokeConsent.mockRejectedValueOnce(new Error("Temporary error")).mockRejectedValueOnce(new ApiError("Not found", 404));
-
-		const wrapper = mount(AccountPanel);
-		await flushPromises();
-
-		await wrapper
-			.findAll("[data-stub=Button]")
-			.find((b) => b.text().includes("Disconnect"))
-			?.trigger("click");
-		await flushPromises();
-		expect(wrapper.text()).toContain("Could not disconnect app");
-		expect(wrapper.text()).toContain("Claude Code");
-
-		await wrapper
-			.findAll("[data-stub=Button]")
-			.find((b) => b.text().includes("Disconnect"))
-			?.trigger("click");
-		await flushPromises();
-		expect(wrapper.text()).toContain("No external apps connected.");
-	});
-});
-
-describe("PanelHeader", () => {
-	it("shows its actions slot", () => {
-		const wrapper = mount(PanelHeader, { props: { title: "T", description: "D" }, slots: { actions: () => h("button", "Act") } });
-		expect(wrapper.text()).toContain("Act");
-		expect(wrapper.text()).toContain("D");
-	});
-});
-
 describe("SettingsModal", () => {
-	const ConnectorStubs = { AccountPanel: true, McpServerPanel: true, UsagePanel: true, MemoryPanel: stubs.named("MemoryPanel"), TeamsPanel: true };
+	const MemoryPanelStub = defineComponent({
+		name: "MemoryPanel",
+		emits: ["openThread"],
+		setup:
+			(_, { emit }) =>
+			() =>
+				h("div", { "data-stub": "MemoryPanel" }, [h("button", { type: "button", "data-open-thread": "t9", onClick: () => emit("openThread", "t9") }, "Open thread")]),
+	});
+	const ConnectorStubs = { AccountPanel: true, McpServerPanel: true, UsagePanel: true, MemoryPanel: MemoryPanelStub, TeamsPanel: true };
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -650,7 +574,7 @@ describe("SettingsModal", () => {
 		await flushPromises();
 		expect(wrapper.find("[data-stub=ConnectorPage]").exists()).toBe(true);
 		expect(wrapper.find("[data-stub=SchedulePage]").exists()).toBe(true);
-		wrapper.findComponent(MemoryPanel).vm.$emit("openThread", "t9");
+		await wrapper.get("[data-open-thread='t9']").trigger("click");
 		expect(wrapper.emitted("openThread")).toEqual([["t9"]]);
 		expect(settings.open).toBe(false);
 		settings.open = true;
@@ -682,7 +606,7 @@ describe("SettingsModal", () => {
 			mcp: { enabled: true, toolsets: ["reports", "people", "teams", "config", "skills"], toolCount: 24 },
 		} as unknown as Me;
 		Object.assign(settings, { open: true, tab: "account" });
-		const wrapper = mount(SettingsModal, { global: { stubs: ConnectorStubs } });
+		const wrapper = mount(SettingsModal, { attachTo: document.body, global: { stubs: ConnectorStubs } });
 		await flushPromises();
 
 		// Org admins see Personal (including MCP server), Organization (including Tools), and System nav items.
@@ -725,8 +649,15 @@ describe("SettingsModal", () => {
 		await search.trigger("keydown", { key: "Escape" });
 
 		// Global '/' focuses search when outside an input, and ignores keypresses inside an input.
-		window.dispatchEvent(new KeyboardEvent("keydown", { key: "/" }));
-		search.element.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
+		search.element.blur();
+		const globalSlash = new KeyboardEvent("keydown", { key: "/", cancelable: true });
+		window.dispatchEvent(globalSlash);
+		expect(globalSlash.defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(search.element);
+
+		const inputSlash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+		search.element.dispatchEvent(inputSlash);
+		expect(inputSlash.defaultPrevented).toBe(false);
 
 		// Collapsing Organization hides its tabs and shows its pending request badge until expanded again.
 		const orgToggle = wrapper.findAll("button").find((button) => button.text().includes("Organization"));
@@ -738,12 +669,18 @@ describe("SettingsModal", () => {
 		expect(wrapper.text()).toContain("3 invited");
 
 		// Mobile nav toggle opens/closes the sidebar and mobile close dismisses the dialog.
-		await wrapper.get("[data-slot='settings-mobile-nav-toggle']").trigger("click");
+		const mobileToggle = wrapper.get("[data-slot='settings-mobile-nav-toggle']");
+		expect(mobileToggle.attributes("aria-expanded")).toBe("false");
+		await mobileToggle.trigger("click");
+		expect(mobileToggle.attributes("aria-expanded")).toBe("true");
 		await wrapper
 			.findAll("[data-stub='SettingsNavItem']")
 			.find((item) => item.text().includes("Email"))
 			?.trigger("click");
-		await wrapper.get("[data-slot='settings-mobile-nav-toggle']").trigger("click");
+		expect(settings.tab).toBe("email");
+		expect(mobileToggle.attributes("aria-expanded")).toBe("false");
+		await mobileToggle.trigger("click");
+		expect(mobileToggle.attributes("aria-expanded")).toBe("true");
 		await wrapper.get("[data-slot='settings-close-mobile']").trigger("click");
 		expect(settings.open).toBe(false);
 		expect(search.element.value).toBe("");
@@ -791,8 +728,8 @@ describe("SettingsPlaceholder", () => {
 		expect(texts[1]).toContain("Your credits today");
 		expect(texts[2]).toContain("How it decides");
 		expect(texts[3]).toContain("Teams");
-		expect(texts[4]).toContain("Apps that Ponder can use for you.");
-		expect(texts[5]).toContain("Prompts that Ponder runs at set times.");
+		expect(texts[4]).toContain(`Apps that ${brandName.value} can use for you.`);
+		expect(texts[5]).toContain(`Prompts that ${brandName.value} runs at set times.`);
 
 		meRef.value = null;
 		tabs[0]?.click();

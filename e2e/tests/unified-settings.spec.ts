@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { e2e } from "../env.ts";
-import { expect, jsonOf, test } from "../fixtures.ts";
+import { expect, test } from "../fixtures.ts";
 import { newPerson } from "../workspaces.ts";
 
 const headers = { origin: e2e.baseUrl };
 
 test("unified settings navigates admin RouterLinks, Breadcrumbs, Tools, dialogs, toasts, and unsaved guards", async ({ page, admin, browser, db, fake }) => {
+	void admin;
 	const mark = randomBytes(3).toString("hex");
 	const lead = await newPerson(browser, db, fake, "unified lead");
 	await db`update users set name = ${`Priya ${mark}`} where id = ${lead.person.id}`;
@@ -111,28 +112,41 @@ test("unified settings navigates admin RouterLinks, Breadcrumbs, Tools, dialogs,
 		.evaluateAll((nodes) => nodes.filter((el) => el.getBoundingClientRect().width > 0).length);
 	expect(visibleNestedAccountMenus).toBe(0);
 
-	// 7. Team admin self-demotion inside unified Settings returns cleanly to Teams panel and refreshes scope.
-	const { team } = await jsonOf<{ team: { id: string } }>(teamRes);
-	const addSecondAdmin = await page.request.put(`/api/admin/teams/${team.id}/members/${admin.id}`, { data: { role: "admin" }, headers });
-	expect(addSecondAdmin.ok(), await addSecondAdmin.text()).toBe(true);
-	await lead.page.goto("/");
-	await lead.page
-		.getByRole("button", { name: /Ponder Chat/ })
-		.first()
-		.click();
-	await lead.page.getByRole("menuitem", { name: "Settings" }).click();
-	const leadSettings = lead.page.getByRole("dialog", { name: "Settings" });
-	await leadSettings.getByRole("tab", { name: /Teams/ }).click();
-	await leadSettings.getByRole("button", { name: "Manage" }).click();
-	await expect(leadSettings.getByRole("heading", { name: `Field Ops ${mark}`, exact: true })).toBeVisible();
-	await leadSettings.getByRole("button", { name: `Role for Priya ${mark}: Team admin` }).click();
-	await lead.page.getByRole("menuitem", { name: /^Member/ }).click();
-	const demoteConfirm = lead.page.getByRole("dialog", { name: new RegExp(`Make yourself a member of Field Ops ${mark}`) });
-	await expect(demoteConfirm).toBeVisible();
-	await demoteConfirm.getByRole("button", { name: "Make member" }).click();
-	await expect(leadSettings.getByRole("heading", { name: "Teams", exact: true })).toBeVisible();
-	await expect(leadSettings.getByRole("button", { name: "Manage" })).toHaveCount(0);
-	expect(team.id).toBeTruthy();
-
 	await lead.context.close();
+});
+
+test("an older Memory link, ?view=memory, opens Settings on Memory over the chat", async ({ page, person }) => {
+	void person;
+	await page.goto("/?view=memory");
+	const settings = page.getByRole("dialog", { name: "Settings" });
+	await expect(settings.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
+	await expect(settings.getByRole("heading", { name: "Memory" })).toBeVisible();
+	await expect(page).not.toHaveURL(/view=memory/);
+
+	await settings.getByRole("button", { name: "Close settings" }).click();
+	await expect(settings).toHaveCount(0);
+	await expect(page.getByText("What's on your mind?")).toBeVisible();
+});
+
+test("the credits in the sidebar open Settings on Usage", async ({ page, person }) => {
+	void person;
+	await page.goto("/");
+	await page.getByRole("button", { name: /Credits left/ }).click();
+	const settings = page.getByRole("dialog", { name: "Settings" });
+	await expect(settings.getByRole("tab", { name: "Usage" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("Settings keeps its open tab in the URL, so a reload opens it there again", async ({ page, person }) => {
+	void person;
+	await page.goto("/?settings=usage");
+	const settings = page.getByRole("dialog", { name: "Settings" });
+	await expect(settings.getByRole("tab", { name: "Usage" })).toHaveAttribute("aria-selected", "true");
+
+	await settings.getByRole("tab", { name: "Memory" }).click();
+	await expect(page).toHaveURL(/[?&]settings=memory/);
+	await page.reload();
+	await expect(settings.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
+
+	await settings.getByRole("button", { name: "Close settings" }).click();
+	await expect(page).not.toHaveURL(/settings=/);
 });

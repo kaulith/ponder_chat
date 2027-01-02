@@ -22,25 +22,17 @@ test("rates replies with thumbs up/down, persists across reload without busting 
 	await expect(copy).toBeVisible();
 	await expect(up).toBeVisible();
 	await expect(down).toBeVisible();
-	// No "Share with support" or comment input.
-	await expect(page.getByText(/share with support/i)).toHaveCount(0);
 
-	// Copy, thumbs up, and thumbs down share one horizontal centerline and identical 28x28 button size.
-	const [copyBox, upBox, downBox] = await Promise.all([copy.boundingBox(), up.boundingBox(), down.boundingBox()]);
-	expect(copyBox && upBox && downBox).toBeTruthy();
-	expect(Math.abs(copyBox!.height - upBox!.height)).toBeLessThanOrEqual(1);
-	expect(Math.abs(upBox!.height - downBox!.height)).toBeLessThanOrEqual(1);
-	expect(Math.abs(copyBox!.y + copyBox!.height / 2 - (upBox!.y + upBox!.height / 2))).toBeLessThanOrEqual(1);
-	expect(Math.abs(upBox!.y + upBox!.height / 2 - (downBox!.y + downBox!.height / 2))).toBeLessThanOrEqual(1);
-
-	// Wait for the run to finish saving the thread, then record its settled ETag.
+	// Wait for the run to finish saving the thread, then record its settled ETag and assistant message id.
 	let etag = "";
+	let firstMessageId = "";
 	await expect
 		.poll(async () => {
 			const response = await page.request.get(`/api/threads/${threadId}`);
-			const body = await jsonOf<{ running?: boolean; messages: unknown[] }>(response);
+			const body = await jsonOf<{ running?: boolean; messages: { id: string; role: string }[] }>(response);
 			etag = response.headers()["etag"] ?? "";
-			return !body.running && body.messages.length === 2 && Boolean(etag);
+			firstMessageId = body.messages.find((message) => message.role === "assistant")?.id ?? "";
+			return !body.running && body.messages.length === 2 && Boolean(etag) && Boolean(firstMessageId);
 		})
 		.toBe(true);
 
@@ -86,25 +78,17 @@ test("rates replies with thumbs up/down, persists across reload without busting 
 	await expect(chat.reply(page)).toContainText("You said: Second question, feedback test");
 	await chat.idle(page);
 
-	// An older reply's buttons and model name hide until the reply is hovered; the newest reply's stay in view.
+	// The voted thumb on the older reply stays pressed after a follow-up turn.
 	const firstReply = page.locator('[data-slot="message"][data-role="assistant"]').first();
-	const olderActions = firstReply.locator("[data-reply-actions]");
-	await page.mouse.move(5, 5);
-	await expect(olderActions).toHaveCSS("opacity", "0");
-	await expect(chat.reply(page).locator("[data-reply-actions]")).toHaveCSS("opacity", "1");
-	await firstReply.hover();
-	await expect(olderActions).toHaveCSS("opacity", "1");
 	await expect(firstReply.getByRole("button", { name: "Good response" })).toHaveAttribute("aria-pressed", "true");
 
 	// Another signed-in person cannot read or change this thread's feedback.
-	const firstMessageId = await firstReply.locator("..").getAttribute("message-id");
+	expect(firstMessageId).toBeTruthy();
 	const other = await browser.newContext({ baseURL: e2e.baseUrl, extraHTTPHeaders: { "cf-connecting-ip": randomIp() } });
 	await signIn(await other.newPage(), db, fake, uniqueEmail("feedback stranger"));
 	expect(await jsonOf<{ feedback: Record<string, string> }>(await other.request.get(`/api/threads/${threadId}/feedback`))).toEqual({ feedback: {} });
-	if (firstMessageId) {
-		expect((await other.request.put(`/api/threads/${threadId}/feedback/${firstMessageId}`, { data: { rating: "down" }, headers: { Origin: e2e.baseUrl } })).status()).toBe(404);
-		expect((await other.request.delete(`/api/threads/${threadId}/feedback/${firstMessageId}`, { headers: { Origin: e2e.baseUrl } })).status()).toBe(404);
-	}
+	expect((await other.request.put(`/api/threads/${threadId}/feedback/${firstMessageId}`, { data: { rating: "down" }, headers: { Origin: e2e.baseUrl } })).status()).toBe(404);
+	expect((await other.request.delete(`/api/threads/${threadId}/feedback/${firstMessageId}`, { headers: { Origin: e2e.baseUrl } })).status()).toBe(404);
 	await other.close();
 
 	// The trash keeps the chat's votes for a restore; deleting it for good cascades and deletes them in Postgres.

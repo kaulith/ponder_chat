@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount as vtuMount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import type { Me } from "../account";
@@ -24,9 +24,12 @@ const stubs = await vi.hoisted(async () => {
 		props: { label: { type: String, default: "" }, type: { type: String, default: "button" }, disabled: Boolean, loading: Boolean },
 		emits: ["click"],
 		setup:
-			(props, { slots, emit }) =>
+			(props, { slots, emit, attrs }) =>
 			() =>
-				vue.h("button", { type: props.type, "data-stub": "Button", disabled: props.disabled, onClick: () => emit("click") }, [props.label, slots.default?.()]),
+				vue.h("button", { type: props.type, "data-stub": "Button", "aria-expanded": attrs["aria-expanded"], disabled: props.disabled, onClick: () => emit("click") }, [
+					props.label,
+					slots.default?.(),
+				]),
 	});
 	const Dialog = vue.defineComponent({
 		name: "Dialog",
@@ -97,12 +100,12 @@ const stubs = await vi.hoisted(async () => {
 					slots.default?.(),
 				]),
 	});
+	const textareaFocus = vi.fn<() => void>();
 	const PromptInputTextarea = vue.defineComponent({
 		name: "PromptInputTextarea",
 		props: { placeholder: { type: String, default: "" } },
 		setup: (props, { expose }) => {
-			const focus = vi.fn<() => void>();
-			expose({ focus });
+			expose({ focus: textareaFocus });
 			return () => vue.h("textarea", { "data-stub": "PromptInputTextarea", placeholder: props.placeholder });
 		},
 	});
@@ -128,7 +131,7 @@ const stubs = await vi.hoisted(async () => {
 		props: { content: { type: String, default: "" } },
 		setup: (props) => () => vue.h("div", { "data-stub": "Markdown" }, props.content),
 	});
-	return { slotted, Button, Dialog, FormControl, ErrorMessage, Dropdown, SidebarItem, PromptInput, PromptInputTextarea, SkillMenu, SkillChip, Markdown };
+	return { slotted, Button, Dialog, FormControl, ErrorMessage, Dropdown, SidebarItem, PromptInput, PromptInputTextarea, textareaFocus, SkillMenu, SkillChip, Markdown };
 });
 
 const mocks = vi.hoisted(() => ({
@@ -265,12 +268,17 @@ import WorkspaceAbout from "./WorkspaceAbout.vue";
 import WorkspaceChats from "./WorkspaceChats.vue";
 import WorkspaceChatsPanel from "./WorkspaceChatsPanel.vue";
 import WorkspaceComposer from "./WorkspaceComposer.vue";
-import WorkspaceDialogPlaceholder from "./WorkspaceDialogPlaceholder.vue";
 import WorkspaceFormDialog from "./WorkspaceFormDialog.vue";
 import WorkspaceInstructions from "./WorkspaceInstructions.vue";
 import WorkspaceInstructionsDialog from "./WorkspaceInstructionsDialog.vue";
 import WorkspaceRows from "./WorkspaceRows.vue";
-import WorkspaceSkeleton from "./WorkspaceSkeleton.vue";
+
+const mounted: { unmount: () => void }[] = [];
+const mount = ((...args: Parameters<typeof vtuMount>) => {
+	const wrapper = vtuMount(...args);
+	mounted.push(wrapper);
+	return wrapper;
+}) as typeof vtuMount;
 
 function detail(overrides: Partial<WorkspaceDetail> = {}): WorkspaceDetail {
 	return {
@@ -326,17 +334,37 @@ function drag(type: string, files: File[] = []) {
 
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
+	stubs.textareaFocus.mockReset();
+	skills.remove.mockReset();
 	mocks.loadMarkdown.mockResolvedValue(undefined);
 	mocks.preloadChat.mockResolvedValue(undefined);
 	mocks.loadSkills.mockResolvedValue(undefined);
 	observed = { width: 800, height: 100 };
 	vi.stubGlobal("ResizeObserver", Observer);
 	workspaceDialog.open = false;
+	workspaceDialog.request = null;
+	me.value = null;
 	skills.chosen.value = [];
+	skills.open.value = false;
+	skills.typed.value = null;
+	skills.active.value = 0;
+	skills.defaultModel.value = "";
+	skills.models.value = [];
 	skills.research.value = false;
 });
 
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
+	me.value = null;
+	workspaceDialog.open = false;
+	workspaceDialog.request = null;
+	skills.chosen.value = [];
+	skills.open.value = false;
+	skills.typed.value = null;
+	skills.active.value = 0;
+	skills.defaultModel.value = "";
+	skills.models.value = [];
+	skills.research.value = false;
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";
@@ -385,10 +413,12 @@ describe("WorkspaceInstructions", () => {
 		const long = "word ".repeat(200);
 		const wrapper = mount(WorkspaceInstructions, { props: { instructions: long, editable: false } });
 		expect(mocks.loadMarkdown).toHaveBeenCalled();
-		expect(wrapper.get("[data-slot=workspace-instructions]").classes()).toContain("line-clamp-[12]");
-		await wrapper.get("[data-stub=Button]").trigger("click");
-		expect(wrapper.get("[data-slot=workspace-instructions]").classes()).not.toContain("line-clamp-[12]");
-		expect(wrapper.get("[data-stub=Button]").text()).toBe("Show less");
+		const toggle = wrapper.get("[data-stub=Button]");
+		expect(toggle.text()).toBe("Show all");
+		expect(toggle.attributes("aria-expanded")).toBe("false");
+		await toggle.trigger("click");
+		expect(toggle.text()).toBe("Show less");
+		expect(toggle.attributes("aria-expanded")).toBe("true");
 
 		Markdown.value = stubs.Markdown as unknown as typeof Markdown.value;
 		await nextTick();
@@ -492,13 +522,18 @@ describe("WorkspaceInstructionsDialog", () => {
 
 		// A fresh copy of the dialog, whose editor fails to load.
 		vi.doMock("../MarkdownEditor.vue", () => Promise.reject(new Error("offline")));
-		vi.resetModules();
-		const { default: Fresh } = await import("./WorkspaceInstructionsDialog.vue");
-		const dialogs = await import("./dialogs");
-		dialogs.openWorkspaceDialog(asked);
-		const failing = mount(Fresh, { props: { request: asked } });
-		await flushPromises();
-		expect(failing.text()).toContain("The editor could not load.");
+		try {
+			vi.resetModules();
+			const { default: Fresh } = await import("./WorkspaceInstructionsDialog.vue");
+			const dialogs = await import("./dialogs");
+			dialogs.openWorkspaceDialog(asked);
+			const failing = mount(Fresh, { props: { request: asked } });
+			await flushPromises();
+			expect(failing.text()).toContain("The editor could not load.");
+		} finally {
+			vi.doUnmock("../MarkdownEditor.vue");
+			vi.resetModules();
+		}
 	});
 });
 
@@ -526,6 +561,7 @@ describe("WorkspaceComposer", () => {
 		expect(mocks.preloadChat).toHaveBeenCalled();
 
 		(wrapper.vm as unknown as { focus: () => void }).focus();
+		expect(stubs.textareaFocus).toHaveBeenCalledTimes(1);
 	});
 
 	it("asks with chosen skills alone, shows the skill menu, and says research", async () => {
@@ -788,38 +824,6 @@ describe("WorkspaceRows", () => {
 	});
 });
 
-describe("WorkspaceDialogPlaceholder", () => {
-	it("stands in for New workspace, Instructions and Share, and closes", async () => {
-		me.value = { user: { id: "u1", name: "Ada", email: "ada@example.com" }, credits: { remaining: 5 } } as unknown as Me;
-		const wrapper = mount(WorkspaceDialogPlaceholder, { attachTo: document.body });
-		openWorkspaceDialog({ kind: "new", onMade: () => undefined });
-		await nextTick();
-		expect(document.body.textContent).toContain("New workspace");
-		openWorkspaceDialog({ kind: "instructions", workspace: detail({ instructions: "Be brief" }), onSaved: () => undefined });
-		await nextTick();
-		expect(document.body.textContent).toContain("Be brief");
-		openWorkspaceDialog({ kind: "connector", workspaceId: "w1", onSaved: () => undefined, onAuthenticateNow: () => undefined });
-		await nextTick();
-		expect(document.body.textContent).toContain("Add workspace connector");
-		const share = detail({
-			owner: { id: "u9", name: "Bo", email: "bo@example.com" },
-			members: [
-				{ id: "u1", name: "Ada", email: "ada@example.com", access: "edit" },
-				{ id: "u2", name: "", email: "cy@example.com", access: "ask" },
-			],
-		});
-		openWorkspaceDialog({ kind: "share", workspace: share, onSaved: () => undefined, onGone: () => undefined });
-		await nextTick();
-		expect(document.body.textContent).toContain("cy@example.com");
-		expect(document.body.textContent).toContain("You");
-		me.value = null;
-		await nextTick();
-		document.body.querySelector<HTMLButtonElement>("[data-stub=Button]")?.click();
-		expect(workspaceDialog.open).toBe(false);
-		wrapper.unmount();
-	});
-});
-
 describe("WorkspaceInstructions interaction", () => {
 	it("opens edit on body click, ignores clicks on links, and expands long instructions when focused", async () => {
 		const longText = "Follow policy carefully.\n".repeat(30);
@@ -833,14 +837,5 @@ describe("WorkspaceInstructions interaction", () => {
 		await wrapper.get("#workspace-instructions-body").trigger("focusin");
 		await nextTick();
 		expect(wrapper.text()).toContain("Show less");
-	});
-});
-
-describe("WorkspaceSkeleton", () => {
-	it("renders loading placeholders hidden from assistive technology", () => {
-		const wrapper = mount(WorkspaceSkeleton);
-		const root = wrapper.get("[data-slot=workspace-skeleton]");
-		expect(root.attributes("aria-hidden")).toBe("true");
-		expect(wrapper.findAll("[data-stub=Skeleton]").length).toBeGreaterThan(10);
 	});
 });

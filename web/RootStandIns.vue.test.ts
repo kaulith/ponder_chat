@@ -46,7 +46,6 @@ vi.mock("frappe-ui", () => uiStubs);
 import BreadcrumbsStandIn from "./BreadcrumbsStandIn.vue";
 import ChatsPanel from "./ChatsPanel.vue";
 import CreditMeter from "./CreditMeter.vue";
-import CreditRequestWatch from "./CreditRequestWatch.vue";
 import ModelMenuPlaceholder from "./ModelMenuPlaceholder.vue";
 import ReplyFeedback from "./ReplyFeedback.vue";
 import ToastsHost from "./ToastsHost.vue";
@@ -228,19 +227,6 @@ describe("ToastsHost", () => {
 			dispatchEvent(new Event("resize"));
 			expect(lift()).toBe("");
 		}
-		wrapper.unmount();
-	});
-});
-
-describe("CreditRequestWatch", () => {
-	afterEach(() => {
-		me.value = undefined;
-	});
-
-	it("mounts and unmounts the credit request watcher", () => {
-		me.value = null;
-		const wrapper = mount(CreditRequestWatch);
-		expect(wrapper.html()).toBe("<!--v-if-->");
 		wrapper.unmount();
 	});
 });

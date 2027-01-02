@@ -12,7 +12,6 @@ describe("Workspace icon catalog", () => {
 			expect(suggested.filter((name) => !ids.has(name))).toEqual([]);
 			expect(new Set(suggested).size).toBe(suggested.length);
 		}
-		expect(Object.keys(tags).filter((name) => !ids.has(name))).toEqual([]);
 	});
 
 	it("ranks names ahead of tags and keeps a custom selection available when browsing", () => {

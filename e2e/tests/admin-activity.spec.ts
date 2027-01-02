@@ -1,5 +1,6 @@
 import type { Browser } from "@playwright/test";
 import type postgres from "postgres";
+import { DEFAULT_APP_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import type { ActivityPage } from "../../server/admin/AdminReports.ts";
 import { expect, jsonOf, randomIp, signIn, test, uniqueEmail, type Fake } from "../fixtures.ts";
@@ -26,7 +27,7 @@ test("an email change through Better Auth is logged, and the old address is told
 	expect(events[0]).toMatchObject({ actor_id: admin.id, actor_email: admin.email, before: { email: person.email }, after: { email: newEmail } });
 
 	const notice = await fake.email(person.email);
-	expect(notice.subject).toBe("The email of your Ponder Chat account changed");
+	expect(notice.subject).toBe(`The email of your ${DEFAULT_APP_NAME} account changed`);
 	expect(notice.text).toContain(newEmail);
 	expect(notice.text).toContain(admin.email);
 

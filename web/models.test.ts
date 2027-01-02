@@ -5,12 +5,10 @@ const mocks = vi.hoisted(() => ({
 	fromBoot: vi.fn<(key: string) => unknown>(() => undefined),
 	models: vi.fn<() => Promise<Answer>>(),
 	features: vi.fn<() => Promise<Answer>>(),
-	Selector: { name: "ModelMenu" },
 }));
 vi.mock("./boot", () => ({ fromBoot: mocks.fromBoot }));
 vi.mock("./api", () => ({ client: { api: { models: { $get: mocks.models }, features: { $get: mocks.features } } } }));
 vi.mock("./ModelMenuPlaceholder.vue", () => ({ default: { name: "ModelMenuPlaceholder" } }));
-vi.mock("./model-selector", () => ({ ModelSelector: mocks.Selector }));
 
 let models: typeof import("./models");
 
@@ -72,13 +70,5 @@ describe("acceptedFiles", () => {
 		models.features.value = { python: true, maxFileMb: null, maxDocumentMb: null };
 		expect(models.acceptedFiles.value).toContain(".csv");
 		expect(models.acceptedFiles.value.endsWith(",.xlsx,.xls,.ods")).toBe(true);
-	});
-});
-
-describe("ModelSelector", () => {
-	it("loads the menu's code, with a placeholder meanwhile", async () => {
-		const component = models.ModelSelector as unknown as { __asyncLoader: () => Promise<unknown> };
-		await expect(component.__asyncLoader()).resolves.toBe(mocks.Selector);
-		expect(models.modelMenuAsked.value).toBe(false);
 	});
 });

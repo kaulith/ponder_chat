@@ -42,13 +42,20 @@ test("keeps the reply in one trace, and no content in any span", async ({ page, 
 		steps: [
 			{ reasoning: `Thinking about ${marker}.`, toolCalls: [{ name: "connector_search", input: { query: `find order ${marker}` } }] },
 			// An id that holds the tool's name, as some providers make them.
-			{ toolCalls: [{ name: "web_fetch", input: { url } }, { ...connectorCall("shop__find_order", { order: marker }), id: "functions.shop__find_order:0" }] },
+			{
+				toolCalls: [
+					{ name: "web_fetch", input: { url } },
+					{ ...connectorCall("shop__find_order", { order: marker }), id: "functions.shop__find_order:0" },
+				],
+			},
 			{ text: `Done with ${marker}.` },
 		],
 	});
 
 	await page.goto("/");
-	await page.locator('[data-slot="prompt-input"] input[type="file"]').setInputFiles({ name: `${marker}-notes.txt`, mimeType: "text/plain", buffer: Buffer.from(`The code word is ${marker}.`) });
+	await page
+		.locator('[data-slot="prompt-input"] input[type="file"]')
+		.setInputFiles({ name: `${marker}-notes.txt`, mimeType: "text/plain", buffer: Buffer.from(`The code word is ${marker}.`) });
 	// The person gave the address, so web_fetch reads it without asking.
 	await chat.send(page, `Read ${url} and find order ${marker}`);
 	await expect(chat.reply(page)).toContainText(`Done with ${marker}.`);
@@ -81,6 +88,7 @@ test("keeps the reply in one trace, and no content in any span", async ({ page, 
 		.toEqual([]);
 
 	const { spans, exports } = await fake.spans();
+	expect(exports.length).toBeGreaterThan(0);
 	// Nowhere: not in a name, an attribute, an event, a status or a link.
 	for (const body of exports) expect(body).not.toContain(marker);
 
@@ -104,9 +112,13 @@ test("keeps the reply in one trace, and no content in any span", async ({ page, 
 	expect(call?.attributes["gen_ai.usage.input_tokens"]).toBeGreaterThan(0);
 
 	// A request to a page says where it went in kind only: no host, no address.
-	const page_ = trace.find((span) => span.name === "web_fetch.read")!;
+	const page_ = trace.find((span) => span.name === "web_fetch.read");
+	expect(page_, "web_fetch.read span").toBeDefined();
+	if (!page_) throw new Error("Expected web_fetch.read span.");
 	const request = trace.find((span) => span.parentSpanId === page_.spanId && span.attributes["ponder.peer"] === "web");
-	expect(request?.attributes["server.address"]).toBeUndefined();
+	expect(request, "web_fetch outbound HTTP span").toBeDefined();
+	if (!request) throw new Error("Expected web_fetch outbound HTTP span.");
+	expect(request.attributes["server.address"]).toBeUndefined();
 });
 
 test("a run that goes on after an approval is a trace of its own, linked to the first", async ({ page, fake, db, person }) => {

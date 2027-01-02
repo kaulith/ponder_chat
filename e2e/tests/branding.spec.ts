@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { DEFAULT_BRAND_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import { expect, test } from "../fixtures.ts";
 
@@ -50,7 +51,7 @@ test("an admin sets the logo, and the chat, dark mode and the sign-in page show 
 		await page.goto("/admin/settings");
 		await page.getByRole("dialog").getByRole("tab", { name: "Branding" }).click();
 		await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
-		await expect(page.getByText("Back to Ponder's logo")).toBeVisible();
+		await expect(page.getByText(`Back to ${DEFAULT_BRAND_NAME}'s logo`)).toBeVisible();
 		await expect(page.getByTestId("logo-preview-light").locator("img")).toHaveAttribute("src", "/logo-light.svg");
 
 		await page.goto("/admin/activity");
@@ -66,7 +67,9 @@ test("the server refuses an upload that is not an image", async ({ page, admin }
 	await page.goto("/admin/settings");
 	const dialog = page.getByRole("dialog");
 	await dialog.getByRole("tab", { name: "Branding" }).click();
+	const rejected = page.waitForResponse((response) => response.url().endsWith("/api/admin/branding/logo/dark") && response.request().method() === "PUT");
 	await dialog.getByLabel("Logo for dark mode").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<html>not an image</html>") });
-	await expect(page.getByText("The logo can't be read. Upload an SVG, PNG, JPEG or WebP image.")).toBeVisible();
-	await expect(dialog.getByText("Upload", { exact: true }).first()).toBeVisible();
+	expect((await rejected).status()).toBe(400);
+	await expect(page.getByRole("region", { name: /Notifications/ })).toContainText(/logo/i);
+	await expect(page.getByTestId("logo-preview-dark").locator("img")).toHaveAttribute("src", "/logo-dark.svg");
 });

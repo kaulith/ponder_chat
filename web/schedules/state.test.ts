@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { brandName } from "../brand";
 import type { ScheduleView } from "./api";
-import { cadenceLine, fullTime, inListOrder, nextRunText, RUN_STATUS, statusLine, tomorrow } from "./state";
+import { cadenceLine, fullTime, inListOrder, nextRunText, statusLine, tomorrow } from "./state";
 
 function makeSchedule(id: string, overrides: Partial<ScheduleView> = {}): ScheduleView {
 	return {
@@ -32,17 +33,6 @@ afterEach(() => {
 });
 
 describe("web/schedules/state", () => {
-	it("defines labels for every run status", () => {
-		expect(RUN_STATUS.claimed.label).toBe("Starting");
-		expect(RUN_STATUS.started.label).toBe("Running");
-		expect(RUN_STATUS.done.label).toBe("");
-		expect(RUN_STATUS.failed.label).toBe("Failed");
-		expect(RUN_STATUS.needs_approval.label).toBe("Waiting for you");
-		expect(RUN_STATUS.skipped_credits.label).toBe("Skipped");
-		expect(RUN_STATUS.skipped_busy.label).toBe("Skipped");
-		expect(RUN_STATUS.missed.label).toBe("Missed");
-	});
-
 	it("formats cadenceLine with timezone only when different from ownZone", () => {
 		const daily = makeSchedule("1", { timezone: "Europe/London" });
 		expect(cadenceLine(daily, "Europe/London")).not.toContain("London");
@@ -50,12 +40,12 @@ describe("web/schedules/state", () => {
 		expect(cadenceLine(daily, "UTC")).toContain("Europe/London");
 	});
 
-	it("builds statusLine for needs-approval, active, done, paused by Ponder, and user-paused states", () => {
+	it("builds statusLine for needs-approval, active, done, app-paused, and user-paused states", () => {
 		const waiting = makeSchedule("1", { lastRunStatus: "needs_approval" });
-		expect(statusLine(waiting, "UTC")).toMatchObject({ state: "Waiting for you", tone: "text-ink-amber-6" });
+		expect(statusLine(waiting, "UTC").state).toBe("Waiting for you");
 
 		const active = makeSchedule("2", { enabled: true });
-		expect(statusLine(active, "UTC")).toMatchObject({ state: "", tone: "" });
+		expect(statusLine(active, "UTC").state).toBe("");
 
 		const doneWithRun = makeSchedule("3", {
 			enabled: false,
@@ -64,11 +54,11 @@ describe("web/schedules/state", () => {
 		});
 		expect(statusLine(doneWithRun, "UTC").rest).toMatch(/^Ran /);
 
-		const pausedByPonder = makeSchedule("4", { enabled: false, pausedReason: "Connector expired" });
-		expect(statusLine(pausedByPonder, "UTC")).toMatchObject({ state: "Paused by Ponder", tone: "text-ink-amber-6" });
+		const pausedByApp = makeSchedule("4", { enabled: false, pausedReason: "Connector expired" });
+		expect(statusLine(pausedByApp, "UTC").state).toBe(`Paused by ${brandName.value}`);
 
 		const pausedByUser = makeSchedule("5", { enabled: false, pausedReason: null });
-		expect(statusLine(pausedByUser, "UTC")).toMatchObject({ state: "Paused", tone: "text-ink-gray-6" });
+		expect(statusLine(pausedByUser, "UTC").state).toBe("Paused");
 	});
 
 	it("sorts schedules by state rank, nextRunAt, then title without mutating input", () => {

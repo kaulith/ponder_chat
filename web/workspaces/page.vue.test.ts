@@ -304,12 +304,12 @@ describe("WorkspacePage", () => {
 		await wrapper.get("[data-stub=WorkspaceChats] [data-open]").trigger("click");
 		expect(wrapper.emitted("openChat")).toEqual([["chat-1"]]);
 		await wrapper.get("[data-stub=WorkspaceChats] [data-browse]").trigger("click");
-		expect(panelItem.value).toMatchObject({ type: "chats", key: "chats:w1" });
-		if (panelItem.value?.type === "chats") {
-			panelItem.value.chats.onOpen("chat-1");
-			expect(panelItem.value).toBeNull();
-			expect(wrapper.emitted("openChat")).toEqual([["chat-1"], ["chat-1"]]);
-		}
+		const item = panelItem.value;
+		expect(item).toMatchObject({ type: "chats", key: "chats:w1" });
+		if (item?.type !== "chats") throw new Error("Expected chats panel item");
+		item.chats.onOpen("chat-1");
+		expect(panelItem.value).toBeNull();
+		expect(wrapper.emitted("openChat")).toEqual([["chat-1"], ["chat-1"]]);
 		await wrapper.get("[data-stub=WorkspaceComposer] [data-ask]").trigger("click");
 		expect(wrapper.emitted("ask")).toHaveLength(1);
 	});
@@ -510,6 +510,7 @@ describe("WorkspaceHeading", () => {
 		}));
 		const ws = detail();
 		const wrapper = mount(WorkspaceHeading, { props: { workspace: ws, detail: ws, ready: true }, attachTo: document.body });
+		unmounts.push(() => wrapper.unmount());
 		expect(wrapper.findAll("[data-option]").map((option) => option.text())).toEqual(["Rename", "Change icon"]);
 
 		const menu = wrapper.findAll("[data-stub=Button]").find((button) => button.text() === "");
@@ -542,6 +543,7 @@ describe("WorkspaceHeading", () => {
 	it("shows no actions to someone who can only ask", () => {
 		vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
 		const asking = mount(WorkspaceHeading, { props: { workspace: detail({ access: "ask" }), ready: true } });
+		unmounts.push(() => asking.unmount());
 		expect(asking.find("[data-stub=Dropdown]").exists()).toBe(false);
 	});
 });

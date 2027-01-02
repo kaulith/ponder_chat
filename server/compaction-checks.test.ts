@@ -228,9 +228,10 @@ describe("compaction's parts", () => {
 			"a1b2c3",
 			hooks,
 		);
-		assert.ok(notRun.includes("The person refused this call, so it did not run."));
-		assert.ok(notRun.includes("The call waited for the person's approval, and did not run."));
-		assert.ok(notRun.includes("The call did not finish, so it did not run."));
+		assert.equal(notRun.match(/did not run/gi)?.length, 3);
+		assert.match(notRun, /refused/i);
+		assert.match(notRun, /approval/i);
+		assert.match(notRun, /did not finish/i);
 	});
 
 	test("clipMiddle: the start and the end, and never half a surrogate pair", () => {

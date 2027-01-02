@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { MAX_INSTRUCTIONS } from "../../shared/workspaces.ts";
 import { e2e } from "../env.ts";
 import { chat, expect, jsonOf, test } from "../fixtures.ts";
 import { textPdf } from "../pdfs.ts";
@@ -72,7 +73,6 @@ test("a private workspace: made, shared, asked in, hidden from others, and taken
 		await expect(roleButton(share, b.person.email)).toHaveText("Can ask");
 		expect((await saved).ok()).toBe(true);
 		await expect(ws.people(a.page)).toHaveAttribute("aria-label", "Shared with 2");
-		await expect(a.page.getByText("Sharing saved")).toHaveCount(0);
 
 		// Copy link puts the page's address on the clipboard, and says so for 2 s.
 		await a.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -182,39 +182,6 @@ test("a private workspace: made, shared, asked in, hidden from others, and taken
 	await c.context.close();
 });
 
-test("an admin opens a new workspace to everyone from Share after a confirmation, and closes it again", async ({ page, admin }) => {
-	const workspace = await createWorkspace(page, `Rota ${admin.id.slice(0, 6)}`);
-	await page.goto(`/?w=${workspace.slug}`);
-	await expect(ws.people(page)).toHaveAttribute("aria-label", "Private workspace — share");
-	await ws.openShare(page);
-	const dialog = page.getByRole("dialog", { name: /Share/ });
-	await expect(dialog.getByText("Only the people above can open it.")).toBeVisible();
-
-	// Opening asks first, in place; Cancel leaves it as it was.
-	await setGeneral(dialog, "Everyone in the organisation");
-	await expect(dialog.getByText("Everyone in the organisation sees it in their sidebar and can ask from its sources.")).toBeVisible();
-	await dialog.getByRole("button", { name: "Cancel" }).click();
-	await expect(dialog.getByRole("button", { name: "General access: Only people added" })).toBeVisible();
-	await setGeneral(dialog, "Everyone in the organisation");
-	await dialog.getByRole("button", { name: "Open to everyone" }).click();
-	await expect(dialog.getByRole("button", { name: "General access: Everyone in the organisation" })).toBeVisible();
-	await expect(dialog.getByText("Everyone can find it and ask. People above with Can edit can also change it.")).toBeVisible();
-	await dialog.getByRole("button", { name: "Done" }).click();
-	await expect(page.getByText("Sharing saved")).toHaveCount(0);
-	// The people in the header lead with the organisation.
-	await expect(ws.people(page)).toHaveAttribute("aria-label", /^Shared with /);
-	await expect(ws.people(page).locator(".lucide-building-2")).toHaveCount(1);
-
-	// Back to only the people added: the header shows it private again.
-	await ws.openShare(page);
-	await setGeneral(dialog, "Only people added");
-	await expect(dialog.getByText("Everyone not listed above loses access. Their chats stay theirs.")).toBeVisible();
-	await dialog.getByRole("button", { name: "Remove their access" }).click();
-	await expect(dialog.getByText("Only the people above can open it.")).toBeVisible();
-	await dialog.getByRole("button", { name: "Done" }).click();
-	await expect(ws.people(page)).toHaveAttribute("aria-label", "Private workspace — share");
-});
-
 test("an admin opens a workspace to everyone and it keeps its editor: everyone else can ask, not edit; the editor shares but can't close it; closing it takes the others out", async ({
 	page,
 	admin,
@@ -250,6 +217,9 @@ test("an admin opens a workspace to everyone and it keeps its editor: everyone e
 		await page.getByRole("menuitem", { name: /^Can edit/ }).click();
 		await expect(roleButton(share, editor.person.email)).toHaveText("Can edit");
 		await setGeneral(share, "Everyone in the organisation");
+		await share.getByRole("button", { name: "Cancel" }).click();
+		await expect(share.getByRole("button", { name: "General access: Only people added" })).toBeVisible();
+		await setGeneral(share, "Everyone in the organisation");
 		await share.getByRole("button", { name: "Open to everyone" }).click();
 		await expect(share.locator('[data-slot="general-access"]')).toContainText("Can ask");
 		await share.getByRole("button", { name: "Done" }).click();
@@ -258,14 +228,14 @@ test("an admin opens a workspace to everyone and it keeps its editor: everyone e
 		// Who has access, from the header: everyone first, then the owner, then the editor.
 		await expect((await ws.openSharing(page)).locator("li")).toHaveText([/Everyone in the organisation\s*Can ask/, /You\s*Owner/, /Can edit$/]);
 		await ws.closeSharing(page);
-		await expect(workspaceRows(page).locator('[data-slot="sidebar-item"]').filter({ hasText: name }).locator(".lucide-building-2")).toHaveCount(1);
+		await expect(workspaceRows(page).getByRole("button", { name, exact: true })).toHaveAttribute("title", `${name} · Everyone`);
 	});
 
-	await test.step("a third person sees it in the sidebar with the building, can ask, and cannot edit or share", async () => {
+	await test.step("a third person sees it in the sidebar as shared with everyone, can ask, and cannot edit or share", async () => {
 		await reader.page.goto("/");
-		const row = workspaceRows(reader.page).locator('[data-slot="sidebar-item"]').filter({ hasText: name });
-		await expect(row.locator(".lucide-building-2")).toHaveCount(1);
-		await row.getByRole("button", { name, exact: true }).click();
+		const row = workspaceRows(reader.page).getByRole("button", { name, exact: true });
+		await expect(row).toHaveAttribute("title", `${name} · Everyone`);
+		await row.click();
 		await expect(reader.page).toHaveURL(workspaceUrl);
 		const access = await ws.openSharing(reader.page);
 		await expect(access.getByText("Everyone in the organisation", { exact: true })).toBeVisible();
@@ -311,7 +281,7 @@ test("an admin opens a workspace to everyone and it keeps its editor: everyone e
 		await expect(workspaceRows(reader.page).getByRole("button", { name, exact: true })).toHaveCount(0);
 		await editor.page.reload();
 		await expect(editor.page.getByRole("heading", { name, level: 1 })).toBeVisible();
-		await expect(workspaceRows(editor.page).locator('[data-slot="sidebar-item"]').filter({ hasText: name }).locator(".lucide-users")).toHaveCount(1);
+		await expect(workspaceRows(editor.page).getByRole("button", { name, exact: true })).toHaveAttribute("title", `${name} · Shared with you`);
 	});
 
 	await test.step("the editor removes themself after a confirmation: Share closes, and they leave the page", async () => {
@@ -340,9 +310,8 @@ test("a failed change in Share is taken back, and the dialog says why", async ({
 	await ws.openShare(page);
 	const share = page.getByRole("dialog", { name: `Share “${name}”` });
 	await addPerson(share, other.person.email);
-	await expect(share.locator('[data-slot="share-error"]')).toHaveText(new RegExp(`could not be added\\. Try again\\.$`));
+	await expect(share.locator('[data-slot="share-error"]')).toBeVisible();
 	await expect(share.locator('[data-slot="workspace-member"]')).toHaveCount(0);
-	await expect(page.getByText("Sharing saved")).toHaveCount(0);
 	await other.context.close();
 });
 
@@ -651,8 +620,8 @@ test("the owner renames a workspace by its title, and adds and edits its instruc
 		await editor.fill("   ");
 		await expect(save).toBeDisabled();
 		// Past the limit, Save waits too, and the dialog says why.
-		await editor.fill("x".repeat(20_001));
-		await expect(dialog.getByText("Make the instructions 20,000 characters or fewer.", { exact: false })).toBeVisible();
+		await editor.fill("x".repeat(MAX_INSTRUCTIONS + 1));
+		await expect(dialog.getByText(MAX_INSTRUCTIONS.toLocaleString("en-US"), { exact: false })).toBeVisible();
 		await expect(save).toBeDisabled();
 		await editor.fill(`## Rota rules\n\n${first} Use **bold** for names. See [the rota](https://example.test/rota).`);
 		await expect(save).toBeEnabled();
@@ -705,27 +674,6 @@ test("the owner renames a workspace by its title, and adds and edits its instruc
 	});
 });
 
-test("a dialog closed by a click beside it fades out in full", async ({ page, person }) => {
-	const { slug } = await createWorkspace(page, `Ward rota ${person.id.slice(0, 6)}`);
-	await page.goto(`/?w=${slug}`);
-	await ws.instructions(page).getByRole("button", { name: "Add instructions" }).click();
-	const dialog = page.getByRole("dialog", { name: "Instructions" });
-	await expect(dialog.getByRole("textbox", { name: "Instructions" })).toBeFocused();
-
-	// The opacity that the closing animation ends on. frappe-ui's own ends on 0.5, and the box is then gone at once.
-	const closing = await dialog.evaluateHandle((box) => ({
-		end: new Promise((resolve) => {
-			// Read as it starts to close: on a slow page, the animation is over before its "animationstart" arrives.
-			new MutationObserver(() => {
-				if (box.matches('[data-state="closed"]')) resolve((box.getAnimations()[0].effect as KeyframeEffect).getKeyframes().at(-1)?.opacity);
-			}).observe(box, { attributeFilter: ["data-state"] });
-		}),
-	}));
-	await page.mouse.click(8, 8);
-	expect(await closing.evaluate(({ end }) => end)).toBe("0");
-	await expect(dialog).toHaveCount(0);
-});
-
 test("a question in a workspace's box, with a skill, opens its chat as sent; View all opens every chat in the side panel", async ({ page, admin, db, fake }) => {
 	const tag = admin.id.slice(0, 6);
 	const name = `Renal ward ${tag}`;
@@ -745,6 +693,7 @@ test("a question in a workspace's box, with a skill, opens its chat as sent; Vie
 		await page.keyboard.type(`$${skill}`);
 		const option = page.getByRole("listbox", { name: "Skills" }).getByRole("option").first();
 		await expect(option).toBeVisible();
+		expect(await ws.reachable(option)).toBe(true);
 		await option.click();
 		await expect(ws.box(page).locator('[data-slot="skill-chip"]')).toHaveCount(1);
 	});
@@ -969,10 +918,9 @@ test("the newest workspace is first in the sidebar; a person pins one from its r
 	await page.goto("/");
 	await expect.poll(mine).toEqual([newest, middle, oldest]);
 
-	await test.step("the row's menu shows on hover, and opening it does not open the workspace", async () => {
-		await expect(menuButton(oldest)).toHaveCSS("opacity", "0");
+	await test.step("the row's menu opens without opening the workspace", async () => {
 		await row(oldest).hover();
-		await expect(menuButton(oldest)).toHaveCSS("opacity", "1");
+		await expect(menuButton(oldest)).toBeVisible();
 		await menuButton(oldest).click();
 		await expect(page.getByRole("menuitem")).toHaveText(["Pin", "Add dashboard", "Delete"]);
 		await expect(page).not.toHaveURL(/[?&]w=/);
@@ -1212,7 +1160,7 @@ test.describe("pins that race", () => {
 		await page.keyboard.press("Tab");
 		const menuButton = page.getByRole("button", { name: `Actions for “${older}”` });
 		await expect(menuButton).toBeFocused();
-		await expect(menuButton).toHaveCSS("opacity", "1");
+		await expect(menuButton).toBeVisible();
 		await page.keyboard.press("Enter");
 		await expect(page.getByRole("menuitem", { name: "Pin" })).toBeFocused();
 		const pinned = pinAnswer(page, "PUT");

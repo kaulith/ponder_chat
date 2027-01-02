@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { closePanel, panelItem, viewFile, type Artifact } from "../side-panel/panel";
 import ArtifactPart from "./ArtifactPart.vue";
-import DocumentView from "./DocumentView.vue";
 import HtmlView from "./HtmlView.vue";
 import PresentMode from "./PresentMode.vue";
 import SlidesView from "./SlidesView.vue";
@@ -135,15 +134,14 @@ describe("PresentMode", () => {
 		await nextTick();
 		expect(counter()).toBe("1 / 3");
 
-		const buttons = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".present-button"));
-		buttons[1]?.click();
+		document.body.querySelector<HTMLButtonElement>("[aria-label='Next slide']")?.click();
 		await nextTick();
 		expect(counter()).toBe("2 / 3");
-		buttons[0]?.click();
+		document.body.querySelector<HTMLButtonElement>("[aria-label='Previous slide']")?.click();
 		await nextTick();
 		expect(counter()).toBe("1 / 3");
 
-		// The controls fade after two seconds, and come back when the pointer moves.
+		// The controls hide after two seconds idle, and come back when the pointer moves.
 		vi.advanceTimersByTime(2100);
 		await nextTick();
 		expect(dialog?.classList.contains("cursor-none")).toBe(true);
@@ -211,14 +209,15 @@ describe("SlidesView", () => {
 
 	afterEach(() => vi.unstubAllGlobals());
 
-	it("scales the deck to the column's width", async () => {
+	it("renders the deck iframe once the column width is measured and cleans up on unmount", async () => {
 		const wrapper = mount(SlidesView, { props: { artifact: deck() } });
 		expect(wrapper.find("iframe").exists()).toBe(false);
 		observed?.([{ contentRect: { width: 640 } }]);
 		await nextTick();
 		const frame = wrapper.find("iframe");
+		expect(frame.exists()).toBe(true);
 		expect(frame.attributes("title")).toBe("Deck");
-		expect(frame.attributes("style")).toContain("scale(0.5)");
+		expect(frame.attributes("sandbox")).toBe("");
 		observed?.([]);
 		await nextTick();
 		expect(wrapper.find("iframe").exists()).toBe(false);
@@ -312,12 +311,5 @@ describe("ArtifactPart", () => {
 		expect(panelItem.value?.key).toBe("artifact:call-6");
 		expect(card.find("[data-slot=artifact-steps]").exists()).toBe(true);
 		vi.unstubAllGlobals();
-	});
-});
-
-describe("DocumentView", () => {
-	it("draws the Markdown in a page column", () => {
-		const artifact: Artifact = { id: "d", kind: "document", title: "Doc", content: "# Title", writing: false };
-		expect(mount(DocumentView, { props: { artifact } }).get("[data-stub=Response]").text()).toBe("# Title");
 	});
 });

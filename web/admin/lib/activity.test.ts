@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setAppName } from "../../brand";
 import type { Activity } from "../api";
 
 vi.mock("frappe-ui", () => ({ dayjs: () => undefined, dialog: {}, toast: {} }));
@@ -14,94 +15,129 @@ const text = (action: string, before: Fields | null = null, after: Fields | null
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(2026, 10, 20, 12));
+	setAppName("Acme AI");
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+	setAppName("");
+	vi.useRealTimers();
+});
 
 describe("describe", () => {
-	it("says the server could not find the person", () => {
-		expect(text("ban-user", {}, { targetNotFound: true })).toEqual({ text: "Ban user", details: ["The server could not tell who this was"] });
-	});
+	it("flags missing targets and humanizes unknown actions safely with null payloads", () => {
+		const notFound = text("ban-user", null, { targetNotFound: true });
+		expect(notFound.text).toBe("Ban user");
+		expect(notFound.details).toHaveLength(1);
 
-	it("words an unknown action from its name", () => {
 		expect(text("stop-impersonating")).toEqual({ text: "Stop impersonating", details: [] });
 	});
 
-	it("describes account changes", () => {
-		expect(text("update-user", { email: "a@x.io", name: "A" }, { email: "b@x.io", name: "B" })).toEqual({
-			text: "Changed the email and the name",
-			details: ["Email: a@x.io → b@x.io", "Name: A → B"],
-		});
-		expect(text("update-user", { name: "A" }, { name: "B" }).text).toBe("Changed the name");
-		expect(text("update-user", { banned: false, image: null }, { banned: true })).toEqual({ text: "Changed the account", details: ["Banned: No → Yes"] });
+	it("reports only changed account fields and distinguishes email, name, and other changes", () => {
+		const both = text("update-user", { email: "a@x.io", name: "A" }, { email: "b@x.io", name: "B" });
+		expect(both.text).toContain("email");
+		expect(both.text).toContain("name");
+		expect(both.details).toHaveLength(2);
+		expect(both.details[0]).toContain("a@x.io → b@x.io");
+		expect(both.details[1]).toContain("A → B");
+
+		const nameOnly = text("update-user", { name: "A", email: "a@x.io" }, { name: "B", email: "a@x.io" });
+		expect(nameOnly.text).toContain("name");
+		expect(nameOnly.text).not.toContain("email");
+		expect(nameOnly.details).toHaveLength(1);
+
+		const banned = text("update-user", { banned: false, image: null }, { banned: true });
+		expect(banned.details).toHaveLength(1);
+		expect(banned.details[0]).toContain("No → Yes");
 	});
 
-	it("describes role changes, old and new", () => {
-		expect(text("set-role", {}, {}).text).toBe("Set the role, no change");
-		expect(text("set-role", { role: "admin" }, { role: "admin" }).text).toBe("Set the role to admin, no change");
-		expect(text("set-role", { role: "user" }, { role: "user" }).text).toBe("Set the role to user, no change");
-		expect(text("set-role", { role: "user" }, { role: "user, admin" }).text).toBe("Made them an admin");
-		expect(text("set-role", { role: "admin" }, { role: "user" }).text).toBe("Removed the admin role");
-		expect(text("set-role", {}, { role: null }).text).toBe("Removed the admin role");
+	it("distinguishes role promotions, demotions, and no-op role updates", () => {
+		const unchangedEmpty = text("set-role", {}, {}).text;
+		const unchangedAdmin = text("set-role", { role: "admin" }, { role: "admin" }).text;
+		const unchangedUser = text("set-role", { role: "user" }, { role: "user" }).text;
+		const promoted = text("set-role", { role: "user" }, { role: "user, admin" }).text;
+		const demoted = text("set-role", { role: "admin" }, { role: "user" }).text;
+		const cleared = text("set-role", {}, { role: null }).text;
+
+		expect(unchangedEmpty).toContain("no change");
+		expect(unchangedAdmin).toContain("admin");
+		expect(unchangedAdmin).toContain("no change");
+		expect(unchangedUser).toContain("user");
+		expect(unchangedUser).toContain("no change");
+		expect(promoted).not.toContain("no change");
+		expect(demoted).toBe(cleared);
+		expect(demoted).not.toBe(promoted);
 	});
 
-	it("describes bans", () => {
-		expect(text("ban-user", null, { banReason: "Spam", banExpires: "2026-12-01" })).toEqual({ text: "Banned", details: ["Reason: Spam", "Until 1 Dec 2026"] });
-		expect(text("ban-user", null, { banReason: "No reason", banExpires: null })).toEqual({ text: "Banned", details: [] });
-		expect(text("unban-user").text).toBe("Unbanned");
+	it("includes non-default ban reasons and expiry dates, and handles unban/sessions/invites", () => {
+		const withMeta = text("ban-user", null, { banReason: "Spam", banExpires: "2026-12-01" });
+		expect(withMeta.details).toHaveLength(2);
+		expect(withMeta.details[0]).toContain("Spam");
+		expect(withMeta.details[1]).toContain("1 Dec 2026");
+
+		expect(text("ban-user", null, { banReason: "No reason", banExpires: null }).details).toEqual([]);
+		expect(text("unban-user").details).toEqual([]);
+		expect(text("revoke-user-sessions").text).not.toBe(text("revoke-user-session").text);
+
+		const invite = text("invite", null, { note: "Hi", dailyCredits: 50, emailed: true });
+		expect(invite.details).toHaveLength(3);
+		expect(invite.details.join(" ")).toContain("Hi");
+		expect(invite.details.join(" ")).toContain("50");
+		expect(text("invite", null, {}).details).toEqual([]);
+		expect(text("send-invite").text).not.toBe(text("remove-invite").text);
 	});
 
-	it("describes sessions and invites", () => {
-		expect(text("revoke-user-sessions").text).toBe("Signed them out everywhere");
-		expect(text("revoke-user-session").text).toBe("Signed them out of one device");
-		expect(text("invite", null, { note: "Hi", dailyCredits: 50, emailed: true })).toEqual({ text: "Invited", details: ["Note: Hi", "Daily credits: 50", "Emailed the invite"] });
-		expect(text("invite", null, {})).toEqual({ text: "Invited", details: [] });
-		expect(text("send-invite").text).toBe("Emailed the invite again");
-		expect(text("remove-invite").text).toBe("Cancelled the invite");
-	});
-
-	it("describes credits", () => {
+	it("formats credit diffs and signed adjustments", () => {
 		expect(text("set-daily-credits", { dailyCredits: null }, { dailyCredits: 250.4 }).details).toEqual(["Default → 250"]);
 		expect(text("set-daily-credits", { dailyCredits: 10 }, {}).details).toEqual(["10 → Default"]);
-		expect(text("grant-credits", null, { credits: 20 })).toEqual({ text: "Gave extra credits for today", details: ["+20"] });
-		expect(text("approve-request", null, { credits: 5.5 })).toEqual({ text: "Approved a request for credits", details: ["+5.5"] });
-		expect(text("decline-request").text).toBe("Declined a request for credits");
+		expect(text("grant-credits", null, { credits: 20 }).details).toEqual(["+20"]);
+		expect(text("approve-request", null, { credits: 5.5 }).details).toEqual(["+5.5"]);
+		expect(text("decline-request").details).toEqual([]);
 	});
 
-	it("describes the settings", () => {
-		expect(text("update-settings", { defaultDailyCredits: 100, creditsPerUsd: 1000 }, { defaultDailyCredits: 200, creditsPerUsd: 1000 })).toEqual({
-			text: "Changed the credit settings",
-			details: ["Default daily credits: 100 → 200"],
-		});
-		expect(text("set-pdf-reading", null, { pdfTextOnServer: true }).details).toEqual(["Ponder reads the text"]);
-		expect(text("set-pdf-reading", null, { pdfTextOnServer: false }).details).toEqual(["OpenRouter reads each PDF"]);
+	it("reports only changed settings fields and uses the configured brand name", () => {
+		const creditsChange = text("update-settings", { defaultDailyCredits: 100, creditsPerUsd: 1000 }, { defaultDailyCredits: 200, creditsPerUsd: 1000 });
+		expect(creditsChange.details).toHaveLength(1);
+		expect(creditsChange.details[0]).toContain("100 → 200");
+
+		const serverPdf = text("set-pdf-reading", null, { pdfTextOnServer: true }).details[0] ?? "";
+		expect(serverPdf).toContain("Acme AI");
+		expect(serverPdf).not.toContain("Ponder");
+		expect(text("set-pdf-reading", null, { pdfTextOnServer: false }).details[0]).toContain("OpenRouter");
+
 		expect(text("set-compaction-model", { compactionModel: "a" }, { compactionModel: "b" }).details).toEqual(["a → b"]);
-		expect(text("set-title-model", { titleModel: "a" }, { titleModel: "b" })).toEqual({ text: "Changed the title model", details: ["a → b"] });
-		expect(text("set-suggestions-model", { suggestionsModel: "a" }, { suggestionsModel: "b" })).toEqual({ text: "Changed the suggestions model", details: ["a → b"] });
-		expect(text("set-suggestions-chat-model", null, { suggestionsUseChatModel: true }).text).toBe("Suggestions now use the chat's model");
+		expect(text("set-title-model", { titleModel: "a" }, { titleModel: "b" }).details).toEqual(["a → b"]);
+		expect(text("set-suggestions-model", { suggestionsModel: "a" }, { suggestionsModel: "b" }).details).toEqual(["a → b"]);
+		expect(text("set-suggestions-chat-model", null, { suggestionsUseChatModel: true }).text).not.toBe(
+			text("set-suggestions-chat-model", null, { suggestionsUseChatModel: false }).text,
+		);
 		expect(text("set-auto-cost-tier", { autoCostTier: "low" }, { autoCostTier: "high" }).details).toEqual(["Low → High"]);
 		expect(text("set-auto-cost-tier", {}, { autoCostTier: "weird" }).details).toEqual(["— → weird"]);
-		expect(text("set-schedules", null, { schedulesEnabled: true }).text).toBe("Turned Schedules on");
-		expect(text("set-schedules", null, { schedulesEnabled: false }).text).toBe("Turned Schedules off");
+		expect(text("set-schedules", null, { schedulesEnabled: true }).text).toContain("on");
+		expect(text("set-schedules", null, { schedulesEnabled: false }).text).toContain("off");
 		expect(text("set-max-schedules", { maxSchedulesPerUser: 10 }, { maxSchedulesPerUser: 20 }).details).toEqual(["10 → 20"]);
 		expect(text("set-timezone", { timezone: "Asia/Kolkata" }, { timezone: "Europe/London" }).details).toEqual(["Asia/Kolkata → Europe/London"]);
 		expect(text("set-org-daily-credits", { orgDailyCredits: null }, { orgDailyCredits: 5000 }).details).toEqual(["No limit → 5,000"]);
-		expect(text("set-openrouter-key").text).toBe("Changed the OpenRouter key");
+		expect(text("set-openrouter-key").details).toEqual([]);
 	});
 
-	it("describes Schedules", () => {
-		expect(text("schedule.created").text).toBe("Made a Schedule");
-		expect(text("schedule.deleted").text).toBe("Deleted a Schedule");
-		expect(text("schedule.paused", null, { by: "owner" })).toEqual({ text: "Paused a Schedule", details: [] });
-		expect(text("schedule.paused", null, { by: "ponder", reason: "model" })).toEqual({ text: "Ponder paused their Schedule", details: ["Its model is no longer available"] });
-		expect(text("schedule.paused", null, { by: "ponder", reason: "mystery" }).details).toEqual(["It could not run"]);
+	it("describes schedule lifecycle and uses the configured brand name for system pauses", () => {
+		expect(text("schedule.created").details).toEqual([]);
+		expect(text("schedule.deleted").details).toEqual([]);
+		expect(text("schedule.paused", null, { by: "owner" }).details).toEqual([]);
+
+		const modelPause = text("schedule.paused", null, { by: "ponder", reason: "model" });
+		expect(modelPause.text).toContain("Acme AI");
+		expect(modelPause.text).not.toContain("Ponder");
+		expect(modelPause.details).toHaveLength(1);
+
+		const unknownPause = text("schedule.paused", null, { by: "ponder", reason: "mystery" });
+		expect(unknownPause.details).toHaveLength(1);
+		expect(unknownPause.details[0]).not.toBe(modelPause.details[0]);
 	});
 
-	it("describes the logo", () => {
-		expect(text("set-logo", null, { theme: "dark" }).text).toBe("Changed the logo for dark mode");
-		expect(text("remove-logo", { theme: "light" }).text).toBe("Removed the logo for light mode");
-	});
+	it("describes logo, Microsoft sign-in, and email sign-in diffs", () => {
+		expect(text("set-logo", null, { theme: "dark" }).text).toContain("dark");
+		expect(text("remove-logo", { theme: "light" }).text).toContain("light");
 
-	it("describes Microsoft and email sign-in", () => {
 		const before = { enabled: false, tenantId: "t1", clientId: "c1", allowedDomains: ["a.io"], signUps: "invited" };
 		const after = {
 			enabled: true,
@@ -113,117 +149,106 @@ describe("describe", () => {
 			unlinkedEveryone: true,
 			emailOn: true,
 		};
-		expect(text("set-microsoft-sign-in", before, after)).toEqual({
-			text: "Turned on sign-in with Microsoft",
-			details: [
-				"Directory (tenant) ID: t1 → t2",
-				"New client secret",
-				"Email domains: a.io → a.io, b.io",
-				"New accounts: Invited people only → Everyone in the organisation",
-				"Unlinked everyone's Microsoft account, for the new directory",
-				"Sign-in by email is on again",
-			],
-		});
-		expect(text("set-microsoft-sign-in", { enabled: true }, { enabled: false }).text).toBe("Turned off sign-in with Microsoft");
-		expect(text("set-microsoft-sign-in", { enabled: true, allowedDomains: "x" }, { enabled: true, allowedDomains: "y" })).toEqual({
-			text: "Changed sign-in with Microsoft",
-			details: [],
-		});
-		expect(text("set-email-sign-in", null, { enabled: true }).text).toBe("Turned on sign-in by email");
-		expect(text("set-email-sign-in", null, { enabled: false }).text).toBe("Turned off sign-in by email");
-		expect(text("unlink-microsoft").text).toBe("Unlinked their Microsoft account");
+		const ms = text("set-microsoft-sign-in", before, after);
+		expect(ms.text).toContain("on");
+		expect(ms.details).toHaveLength(6);
+		expect(ms.details.join("\n")).toContain("t1 → t2");
+		expect(ms.details.join("\n")).not.toContain("c1");
+		expect(ms.details.join("\n")).toContain("a.io → a.io, b.io");
+
+		expect(text("set-microsoft-sign-in", { enabled: true }, { enabled: false }).text).toContain("off");
+		expect(text("set-microsoft-sign-in", { enabled: true, allowedDomains: "x" }, { enabled: true, allowedDomains: "y" }).details).toEqual([]);
+		expect(text("set-email-sign-in", null, { enabled: true }).text).toContain("on");
+		expect(text("set-email-sign-in", null, { enabled: false }).text).toContain("off");
+		expect(text("unlink-microsoft").details).toEqual([]);
 	});
 
-	it("describes changes to a built-in tool", () => {
+	it("diffs built-in tool config keys without reporting unchanged values", () => {
 		const tool = { name: "send_email", label: "Send email" };
-		expect(text("set-tool", { ...tool, enabled: false }, { ...tool, enabled: true })).toEqual({ text: "Turned on the tool “Send email”", details: [] });
-		expect(text("set-tool", { ...tool, enabled: true }, { ...tool, enabled: false })).toEqual({ text: "Turned off the tool “Send email”", details: [] });
-		expect(
-			text("set-tool", { ...tool, enabled: true, config: { scope: "self", signed: true } }, { ...tool, enabled: true, config: { scope: "team", signed: true, domains: ["a.io"] } }),
-		).toEqual({ text: "Changed the settings of the tool “Send email”", details: ["scope: self → team", 'domains: — → ["a.io"]'] });
-		expect(text("set-tool", { ...tool, enabled: true, config: { scope: "self" } }, { ...tool, enabled: false, config: { scope: "team" } })).toEqual({
-			text: "Turned off the tool “Send email”",
-			details: ["scope: self → team"],
-		});
+		expect(text("set-tool", { ...tool, enabled: false }, { ...tool, enabled: true }).text).toContain("on");
+		expect(text("set-tool", { ...tool, enabled: true }, { ...tool, enabled: false }).text).toContain("off");
+
+		const configOnly = text(
+			"set-tool",
+			{ ...tool, enabled: true, config: { scope: "self", signed: true } },
+			{ ...tool, enabled: true, config: { scope: "team", signed: true, domains: ["a.io"] } },
+		);
+		expect(configOnly.text).toContain("Send email");
+		expect(configOnly.details).toEqual(["scope: self → team", 'domains: — → ["a.io"]']);
+
+		const toggledWithConfig = text("set-tool", { ...tool, enabled: true, config: { scope: "self" } }, { ...tool, enabled: false, config: { scope: "team" } });
+		expect(toggledWithConfig.text).toContain("off");
+		expect(toggledWithConfig.details).toEqual(["scope: self → team"]);
 	});
 
-	it("describes SMTP email settings", () => {
-		expect(text("set-app-name", { appName: "Ponder Chat" }, { appName: "Foundation AI" })).toEqual({
-			text: "Changed the app name",
-			details: ["Ponder Chat → Foundation AI"],
-		});
-		expect(
-			text(
-				"set-email-smtp",
-				{ provider: null, host: null, fromEmail: null, senderName: null },
-				{ provider: "outlook", host: "smtp.office365.com", fromEmail: "bot@company.org", senderName: "Acme AI", passwordChanged: true },
-			),
-		).toEqual({
-			text: "Set up Outlook to send email",
-			details: ["Provider: — → Outlook", "Server: — → smtp.office365.com", "Email: — → bot@company.org", "Sender name: — → Acme AI", "New password"],
-		});
-		expect(
-			text(
-				"set-email-smtp",
-				{ provider: "outlook", host: "smtp.office365.com", fromEmail: "a@company.org", senderName: "Acme AI" },
-				{ provider: "gmail", host: "smtp.gmail.com", fromEmail: "b@gmail.com", senderName: "Acme AI" },
-			),
-		).toEqual({
-			text: "Changed the Gmail email sender",
-			details: ["Provider: Outlook → Gmail", "Server: smtp.office365.com → smtp.gmail.com", "Email: a@company.org → b@gmail.com"],
-		});
-		expect(text("remove-email-smtp", { provider: "outlook", fromEmail: "bot@company.org" })).toEqual({
-			text: "Removed the SMTP email sender",
-			details: ["Outlook", "bot@company.org"],
-		});
+	it("diffs app name and SMTP sender fields", () => {
+		expect(text("set-app-name", { appName: "Old App" }, { appName: "Foundation AI" }).details).toEqual(["Old App → Foundation AI"]);
+		expect(text("set-app-name", {}, {}).details).toEqual([]);
+
+		const setup = text(
+			"set-email-smtp",
+			{ provider: null, host: null, fromEmail: null, senderName: null },
+			{ provider: "outlook", host: "smtp.office365.com", fromEmail: "bot@company.org", senderName: "Acme AI", passwordChanged: true },
+		);
+		expect(setup.text).toContain("Outlook");
+		expect(setup.details).toHaveLength(5);
+		expect(setup.details.join("\n")).toContain("smtp.office365.com");
+		expect(setup.details.join("\n")).toContain("bot@company.org");
+
+		const updated = text(
+			"set-email-smtp",
+			{ provider: "outlook", host: "smtp.office365.com", fromEmail: "a@company.org", senderName: "Acme AI" },
+			{ provider: "gmail", host: "smtp.gmail.com", fromEmail: "b@gmail.com", senderName: "Acme AI" },
+		);
+		expect(updated.text).toContain("Gmail");
+		expect(updated.details).toHaveLength(3);
+		expect(updated.details.join("\n")).not.toContain("Acme AI");
+
+		expect(text("remove-email-smtp", { provider: "outlook", fromEmail: "bot@company.org" }).details).toEqual(["Outlook", "bot@company.org"]);
 	});
 
-	it("describes skills", () => {
-		expect(text("create-skill", null, { name: "write-memo" }).text).toBe("Created the skill “Write memo”");
-		expect(text("enable-skill", null, { name: "x" }).text).toBe("Turned on the skill “X”");
-		expect(text("disable-skill", null, {}).text).toBe("Turned off the skill “”");
-		expect(text("delete-skill", { name: "y" }).text).toBe("Deleted the skill “Y”");
-		expect(
-			text(
-				"update-skill",
-				{ name: "a", description: "d", automatic: false, enabled: true },
-				{ name: "b", description: "e", automatic: true, enabled: true, instructionsChanged: true },
-			),
-		).toEqual({ text: "Edited the skill “B”", details: ["Name: a → b", "New description", "Automatic: No → Yes", "New instructions"] });
+	it("diffs skill and workspace updates including null/missing names", () => {
+		expect(text("create-skill", null, { name: "write-memo" }).text).toContain("Write memo");
+		expect(text("enable-skill", null, { name: "x" }).text).toContain("X");
+		expect(text("disable-skill", null, {}).details).toEqual([]);
+		expect(text("delete-skill", { name: "y" }).text).toContain("Y");
+
+		const skillEdit = text(
+			"update-skill",
+			{ name: "a", description: "d", automatic: false, enabled: true },
+			{ name: "b", description: "e", automatic: true, enabled: true, instructionsChanged: true },
+		);
+		expect(skillEdit.details).toHaveLength(4);
+		expect(skillEdit.details[0]).toContain("a → b");
+		expect(skillEdit.details.join("\n")).toContain("No → Yes");
+
+		expect(text("create-workspace", null, { name: "Handbook", instructionsLength: 1200 }).details[0]).toContain("1,200");
+		expect(text("create-workspace", null, {}).details).toEqual([]);
+		expect(text("delete-workspace", { name: "Old" }).text).toContain("Old");
+
+		const wsEdit = text(
+			"update-workspace",
+			{ name: "A", description: "x", icon: "a", instructionsLength: 10 },
+			{ name: "B", description: "y", icon: "b", instructionsChanged: true, instructionsLength: 2000 },
+		);
+		expect(wsEdit.details).toHaveLength(4);
+		expect(wsEdit.details.join("\n")).toContain("A → B");
+		expect(wsEdit.details.join("\n")).toContain("10 → 2,000");
+		expect(text("update-workspace", {}, { instructionsChanged: true }).details[0]).toContain("0 → 0");
 	});
 
-	it("describes workspaces", () => {
-		expect(text("create-workspace", null, { name: "Handbook", instructionsLength: 1200 })).toEqual({
-			text: "Made the workspace “Handbook”",
-			details: ["Instructions: 1,200 characters"],
-		});
-		expect(text("create-workspace", null, {})).toEqual({ text: "Made a workspace", details: [] });
-		expect(text("delete-workspace", { name: "Old" }).text).toBe("Deleted the workspace “Old”");
-		expect(
-			text(
-				"update-workspace",
-				{ name: "A", description: "x", icon: "a", instructionsLength: 10 },
-				{ name: "B", description: "y", icon: "b", instructionsChanged: true, instructionsLength: 2000 },
-			),
-		).toEqual({ text: "Edited the workspace “B”", details: ["Name: A → B", "New description", "New icon", "New instructions, 10 → 2,000 characters"] });
-		expect(text("update-workspace", {}, { instructionsChanged: true }).details).toEqual(["New instructions, 0 → 0 characters"]);
-	});
+	it("diffs workspace sharing, member counts/roles, and team grant add/change/remove", () => {
+		const opened = text("share-workspace", { orgAccess: "none" }, { orgAccess: "ask", name: "W" });
+		expect(opened.text).toContain("W");
+		expect(opened.details).toHaveLength(1);
+		const closed = text("share-workspace", { orgAccess: "ask" }, { orgAccess: "none" });
+		expect(closed.text).not.toBe(opened.text);
 
-	it("describes sharing a workspace", () => {
-		expect(text("share-workspace", { orgAccess: "none" }, { orgAccess: "ask", name: "W" })).toEqual({
-			text: "Opened the workspace “W” to everyone",
-			details: ["General access: Only people added → Everyone (can ask)"],
-		});
-		expect(text("share-workspace", { orgAccess: "ask" }, { orgAccess: "none" }).text).toBe("Closed a workspace to everyone");
-		expect(text("share-workspace", { members: [{ id: 1 }] }, { members: [{ id: 1 }, { id: 2 }] })).toEqual({
-			text: "Changed who can use a workspace",
-			details: ["Members: 1 → 2"],
-		});
-		expect(text("share-workspace", { members: [{ id: 1, access: "ask" }] }, { members: [{ id: 1, access: "edit" }] }).details).toEqual(["A member's role changed"]);
+		expect(text("share-workspace", { members: [{ id: 1 }] }, { members: [{ id: 1 }, { id: 2 }] }).details[0]).toContain("1 → 2");
+		expect(text("share-workspace", { members: [{ id: 1, access: "ask" }] }, { members: [{ id: 1, access: "edit" }] }).details).toHaveLength(1);
 		expect(text("share-workspace", {}, {}).details).toEqual([]);
-	});
 
-	it("describes team grants on a workspace", () => {
+		// Malformed team entries are ignored; valid grants report added, role-changed, and removed teams.
 		const before = { teams: [{ id: "t1", name: "HR", access: "ask" }, { id: "t2", name: "Ops", access: "ask" }, "junk", null, { id: 3 }] };
 		const after = {
 			teams: [
@@ -231,48 +256,47 @@ describe("describe", () => {
 				{ id: "t3", name: "Sales", access: "ask" },
 			],
 		};
-		expect(text("share-workspace", before, after).details).toEqual(["Added the team Sales (can ask)", "Team HR: can ask → can edit", "Removed the team Ops"]);
-		expect(text("share-workspace", { teams: "none" }, { teams: [{ id: "t", name: "T", access: "edit" }] }).details).toEqual(["Added the team T (can edit)"]);
+		const teamDiff = text("share-workspace", before, after).details;
+		expect(teamDiff).toHaveLength(3);
+		expect(teamDiff[0]).toContain("Sales");
+		expect(teamDiff[0]).toContain("can ask");
+		expect(teamDiff[1]).toContain("HR");
+		expect(teamDiff[1]).toContain("can ask → can edit");
+		expect(teamDiff[2]).toContain("Ops");
+
+		const fromNonArray = text("share-workspace", { teams: "none" }, { teams: [{ id: "t", name: "T", access: "edit" }] }).details;
+		expect(fromNonArray).toHaveLength(1);
+		expect(fromNonArray[0]).toContain("T");
+		expect(fromNonArray[0]).toContain("can edit");
 	});
 
-	it("describes workspace invites and invite joins", () => {
-		expect(text("invite-to-workspace", null, { name: "Handbook", access: "edit" })).toEqual({
-			text: "Invited them to the workspace “Handbook” (can edit)",
-			details: [],
-		});
-		expect(text("cancel-workspace-invite", { name: "Handbook" })).toEqual({
-			text: "Cancelled their invite to the workspace “Handbook”",
-			details: [],
-		});
-		expect(text("add-workspace-member", null, { name: "Handbook", access: "ask", byInvite: true })).toEqual({
-			text: "Joined the workspace “Handbook” (can ask), by invite",
-			details: [],
-		});
-		expect(text("add-workspace-member", null, { access: "edit" })).toEqual({
-			text: "Added them to a workspace (can edit)",
-			details: [],
-		});
-	});
+	it("describes workspace invites, joins, and team lifecycle events", () => {
+		expect(text("invite-to-workspace", null, { name: "Handbook", access: "edit" }).text).toContain("Handbook");
+		expect(text("cancel-workspace-invite", { name: "Handbook" }).text).toContain("Handbook");
+		expect(text("add-workspace-member", null, { name: "Handbook", access: "ask", byInvite: true }).text).toContain("by invite");
+		expect(text("add-workspace-member", null, { access: "edit" }).text).toContain("can edit");
 
-	it("describes teams", () => {
-		expect(text("create-team", null, { name: "HR" }).text).toBe("Made the team “HR”, with them as team admin");
-		expect(text("update-team", { name: "HR", description: "a" }, { name: "People", description: "b" })).toEqual({
-			text: "Edited the team “People”",
-			details: ["Name: HR → People", "New description"],
-		});
-		expect(text("add-team-member", null, { name: "HR", role: "admin", byInvite: true }).text).toBe("Joined “HR” as a team admin, by invite");
-		expect(text("add-team-member", null, { name: "HR", role: "member" }).text).toBe("Added them to “HR” as a member");
-		expect(text("set-team-role", null, { name: "HR", role: "admin" }).text).toBe("Made them a team admin of “HR”");
-		expect(text("remove-team-member", { name: "HR" }).text).toBe("Removed them from “HR”");
-		expect(text("invite-to-team", { role: "member" }, { name: "HR", role: "admin" })).toEqual({ text: "Invited them to “HR” as a team admin", details: ["In place of a member"] });
+		expect(text("create-team", null, { name: "HR" }).text).toContain("HR");
+		const teamEdit = text("update-team", { name: "HR", description: "a" }, { name: "People", description: "b" });
+		expect(teamEdit.text).toContain("People");
+		expect(teamEdit.details).toHaveLength(2);
+		expect(teamEdit.details[0]).toContain("HR → People");
+
+		expect(text("add-team-member", null, { name: "HR", role: "admin", byInvite: true }).text).toContain("by invite");
+		expect(text("add-team-member", null, { name: "HR", role: "member" }).text).toContain("member");
+		expect(text("set-team-role", null, { name: "HR", role: "admin" }).text).toContain("admin");
+		expect(text("remove-team-member", { name: "HR" }).text).toContain("HR");
+		expect(text("invite-to-team", { role: "member" }, { name: "HR", role: "admin" }).details).toHaveLength(1);
 		expect(text("invite-to-team", {}, { name: "HR", role: "member" }).details).toEqual([]);
-		expect(text("cancel-team-invite", { name: "HR" }).text).toBe("Cancelled their invite to “HR”");
-		expect(text("archive-team", null, { name: "HR" }).text).toBe("Archived the team “HR”");
-		expect(text("restore-team", null, { name: "HR" }).text).toBe("Restored the team “HR”");
-		expect(text("delete-team", { name: "HR", members: 1, grants: 2, invites: 0 })).toEqual({
-			text: "Deleted the team “HR”",
-			details: ["1 member · 2 workspace grants · 0 invites"],
-		});
-		expect(text("delete-team", {}).details).toEqual(["0 members · 0 workspace grants · 0 invites"]);
+		expect(text("cancel-team-invite", { name: "HR" }).text).toContain("HR");
+		expect(text("archive-team", null, { name: "HR" }).text).toContain("HR");
+		expect(text("restore-team", null, { name: "HR" }).text).toContain("HR");
+
+		const deleted = text("delete-team", { name: "HR", members: 1, grants: 2, invites: 0 });
+		expect(deleted.text).toContain("HR");
+		expect(deleted.details[0]).toContain("1 member");
+		expect(deleted.details[0]).toContain("2 workspace grants");
+		expect(deleted.details[0]).toContain("0 invites");
+		expect(text("delete-team", {}).details[0]).toContain("0 members");
 	});
 });

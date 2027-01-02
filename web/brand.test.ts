@@ -9,12 +9,14 @@ type Brand = typeof import("./brand");
 let brand: Brand;
 
 beforeEach(async () => {
+	localStorage.clear();
 	vi.resetModules();
 	brand = await import("./brand");
 	const link = Object.assign(document.createElement("link"), { rel: "icon", href: "/favicon.png" });
 	document.head.replaceChildren(link);
 });
 afterEach(() => {
+	localStorage.clear();
 	vi.unstubAllGlobals();
 	fromBoot.mockReset();
 });

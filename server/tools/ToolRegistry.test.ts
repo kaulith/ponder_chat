@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import { z } from "zod";
+import { MAX_EMAILS_PER_HOUR } from "../../shared/email-tool.ts";
 import * as RateLimits from "../limits/RateLimits.ts";
 import * as Accounts from "../people/Accounts.ts";
 import { cleanAttributes, cleanName } from "../tracing/privacy.ts";
@@ -524,12 +525,12 @@ describe("ToolRegistry: running a step", () => {
 			let ran = 0;
 			yield* register(toolOf("limited_tool", { rateLimit: "sendEmail", execute: () => Effect.sync(() => ++ran) }));
 			// A call that can't run takes nothing of the limit.
-			for (let i = 0; i < 10; i++) assert.deepInclude(yield* execute("limited_tool", { input: { text: 1 } }), { ok: false, refused: true });
-			for (let i = 0; i < 10; i++) assert.isTrue((yield* execute("limited_tool")).ok);
+			for (let i = 0; i < MAX_EMAILS_PER_HOUR; i++) assert.deepInclude(yield* execute("limited_tool", { input: { text: 1 } }), { ok: false, refused: true });
+			for (let i = 0; i < MAX_EMAILS_PER_HOUR; i++) assert.isTrue((yield* execute("limited_tool")).ok);
 			const refused = yield* execute("limited_tool");
 			assert.deepInclude(refused, { ok: false, refused: true });
 			assert.include(refused.output, "60 minutes");
-			assert.strictEqual(ran, 10);
+			assert.strictEqual(ran, MAX_EMAILS_PER_HOUR);
 			assert.isTrue((yield* execute("limited_tool", {}, { owner: "ben" })).ok);
 			yield* TestClock.adjust("1 hour");
 			assert.isTrue((yield* execute("limited_tool")).ok);

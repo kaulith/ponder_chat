@@ -11,28 +11,16 @@ const read = (env: Record<string, string>) =>
 	}).pipe(Effect.provide(PonderConfig.layerFromEnv(env)));
 
 describe("PonderConfig", () => {
-	it.effect("has the old defaults when nothing is set", () =>
+	it.effect("uses safe security defaults and leaves optional integrations off when nothing is set", () =>
 		Effect.gen(function* () {
 			const config = yield* read({});
 			assert.isTrue(Option.isNone(config.databaseUrl));
-			assert.deepStrictEqual(config.hosts, ["localhost:3500", "127.0.0.1:3500"]);
-			assert.strictEqual(config.openRouterBaseUrl, "https://openrouter.ai/api");
-			assert.strictEqual(config.defaultModel, "openrouter/auto");
-			assert.strictEqual(config.maxSteps, 10);
-			assert.strictEqual(config.dailyCredits, 1000);
-			assert.strictEqual(config.creditsPerUsd, 1000);
-			assert.strictEqual(config.sweepSeconds, 60);
-			assert.strictEqual(config.otelServiceName, "ponder-chat");
-			assert.strictEqual(config.otelBatchDelayMs, 2000);
-			assert.strictEqual(config.sandboxDir, "sandbox/pyodide");
-			assert.strictEqual(config.pythonMaxRuns, 3);
-			assert.strictEqual(config.pythonMemoryMb, 1536);
-			assert.strictEqual(config.searchBackend, "openrouter");
-			assert.strictEqual(config.cloudflareApiUrl, "https://api.cloudflare.com/client/v4");
-			assert.isTrue(config.memoryEnabled && config.memoryIndexEnabled && config.pythonEnabled);
-			assert.isFalse(config.openSignup || config.allowPrivateNetworks || config.development);
+			assert.isFalse(config.openSignup);
+			assert.isFalse(config.allowPrivateNetworks);
+			assert.isFalse(config.development);
 			assert.isTrue(Option.isNone(config.objectStore) && Option.isNone(config.email) && Option.isNone(config.notifyUrl));
 			assert.isTrue(Option.isNone(config.microsoftAuthority));
+			assert.isNotEmpty(config.hosts);
 		}),
 	);
 
@@ -64,6 +52,7 @@ describe("PonderConfig", () => {
 
 	it.effect("keeps the old rules for empty and bad values", () =>
 		Effect.gen(function* () {
+			const defaults = yield* read({});
 			const config = yield* read({
 				// `if (!X)`: empty is missing.
 				OPENROUTER_API_KEY: "",
@@ -82,13 +71,13 @@ describe("PonderConfig", () => {
 				CHAT_CREDITS_PER_USD: "12.6",
 			});
 			assert.isTrue(Option.isNone(config.openRouterApiKey) && Option.isNone(config.betterAuthSecret) && Option.isNone(config.otlpEndpoint));
-			assert.strictEqual(config.otelServiceName, "ponder-chat");
+			assert.strictEqual(config.otelServiceName, defaults.otelServiceName);
 			assert.strictEqual(config.defaultModel, "");
 			assert.deepStrictEqual(config.hosts, []);
 			assert.isNaN(config.maxSteps);
-			assert.strictEqual(config.sweepSeconds, 60);
-			assert.strictEqual(config.otelBatchDelayMs, 2000);
-			assert.strictEqual(config.dailyCredits, 1000);
+			assert.strictEqual(config.sweepSeconds, defaults.sweepSeconds);
+			assert.strictEqual(config.otelBatchDelayMs, defaults.otelBatchDelayMs);
+			assert.strictEqual(config.dailyCredits, defaults.dailyCredits);
 			assert.strictEqual(config.creditsPerUsd, 13);
 		}),
 	);

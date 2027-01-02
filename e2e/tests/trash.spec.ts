@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { chat, expect, test } from "../fixtures.ts";
+import { accountMenu, chat, expect, test } from "../fixtures.ts";
 
 test.beforeEach(async ({ person, page }) => {
 	void person;
@@ -17,7 +17,9 @@ async function startChat(page: Page, text: string) {
 
 async function moveToTrash(page: Page, title: string) {
 	await row(page, title).hover();
-	await row(page, title).getByRole("button", { name: `Actions for “${title}”` }).click();
+	await row(page, title)
+		.getByRole("button", { name: `Actions for “${title}”` })
+		.click();
 	await page.getByRole("menuitem", { name: "Move to trash" }).click();
 	await expect(row(page, title)).toHaveCount(0);
 }
@@ -34,7 +36,7 @@ test("Settings, Trash restores a chat, deletes one for good, and empties the res
 	for (const title of titles) await startChat(page, title);
 	for (const title of titles) await moveToTrash(page, title);
 
-	await page.getByRole("button", { name: /Ponder Chat/ }).first().click();
+	await accountMenu(page).click();
 	await page.getByRole("menuitem", { name: "Settings" }).click();
 	const settings = page.getByRole("dialog", { name: "Settings" });
 	await settings.getByRole("tab", { name: "Trash" }).click();
@@ -47,11 +49,15 @@ test("Settings, Trash restores a chat, deletes one for good, and empties the res
 
 	await settings.getByRole("button", { name: "Actions for Office move checklist" }).click();
 	await page.getByRole("menuitem", { name: "Delete for good" }).click();
-	await page.getByRole("dialog", { name: "Delete this chat for good?" }).getByRole("button", { name: "Delete" }).click();
+	const confirmDelete = page.getByRole("dialog", { name: "Delete this chat for good?" });
+	await confirmDelete.getByRole("button", { name: "Delete" }).click();
+	await expect(confirmDelete).toHaveCount(0);
 	await expect(trashed("Office move checklist")).toHaveCount(0);
 
 	await settings.getByRole("button", { name: "Empty trash" }).click();
-	await page.getByRole("dialog", { name: "Empty the trash?" }).getByRole("button", { name: "Empty trash" }).click();
+	const confirmEmpty = page.getByRole("dialog", { name: "Empty the trash?" });
+	await confirmEmpty.getByRole("button", { name: "Empty trash" }).click();
+	await expect(confirmEmpty).toHaveCount(0);
 	await expect(settings.getByText("The trash is empty")).toBeVisible();
 	await expect(settings.getByRole("button", { name: "Empty trash" })).toHaveCount(0);
 });

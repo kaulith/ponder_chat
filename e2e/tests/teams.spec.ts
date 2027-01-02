@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { e2e } from "../env.ts";
-import { expect, jsonOf, test } from "../fixtures.ts";
+import { accountMenu, expect, jsonOf, test } from "../fixtures.ts";
 import { createWorkspace, newPerson } from "../workspaces.ts";
 
 /**
@@ -213,10 +213,7 @@ test("Settings > Teams lists my active teams with their members, Manage for thos
 
 	const openTeams = async (who: Page) => {
 		await who.goto("/");
-		await who
-			.getByRole("button", { name: /Ponder Chat/ })
-			.first()
-			.click();
+		await accountMenu(who).click();
 		await who.getByRole("menuitem", { name: "Settings" }).click();
 		const settings = who.getByRole("dialog", { name: "Settings" });
 		await settings.getByRole("tab", { name: /Teams/ }).click();

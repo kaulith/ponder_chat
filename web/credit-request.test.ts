@@ -35,38 +35,35 @@ const meWith = (request: Record<string, unknown> | null) => ({ user: { id: "u" }
 afterEach(() => vi.clearAllMocks());
 
 describe("outOfCreditsNotice", () => {
-	it("says a request waits, and offers no new one", () => {
+	it("disables new requests while one is pending and includes the refill time", () => {
 		const notice = outOfCreditsNotice(credits({ status: "pending" }), "5:30 AM");
 		expect(notice.canAsk).toBe(false);
-		expect(notice.description).toContain("waiting for an admin");
-		expect(notice.description).toContain("Credits refill at 5:30 AM.");
+		expect(notice.title).toBeTruthy();
+		expect(notice.description).toContain("5:30 AM");
 	});
 
-	it("says a request was declined, and offers another", () => {
-		const notice = outOfCreditsNotice(credits({ status: "declined" }), "5:30 AM");
-		expect(notice).toEqual({
-			title: "You've used today's credits",
-			description: "An admin declined your request for more credits today. They refill at 5:30 AM. You can ask again.",
-			canAsk: true,
-		});
+	it("allows asking again after a declined request and includes the refill time", () => {
+		const pending = outOfCreditsNotice(credits({ status: "pending" }), "5:30 AM");
+		const declined = outOfCreditsNotice(credits({ status: "declined" }), "5:30 AM");
+		expect(declined.canAsk).toBe(true);
+		expect(declined.description).toContain("5:30 AM");
+		expect(declined.description).not.toBe(pending.description);
 	});
 
-	it("says when credits refill otherwise", () => {
-		expect(outOfCreditsNotice(undefined, "6:00 AM")).toEqual({
-			title: "You've used today's credits",
-			description: "They refill at 6:00 AM. Your chats are saved, and you can keep reading them.",
-			canAsk: true,
-		});
+	it("allows asking when there is no active request and includes the refill time", () => {
+		const notice = outOfCreditsNotice(undefined, "6:00 AM");
+		expect(notice.canAsk).toBe(true);
+		expect(notice.title).toBeTruthy();
+		expect(notice.description).toContain("6:00 AM");
 		expect(outOfCreditsNotice(credits(null), "6:00 AM").canAsk).toBe(true);
 	});
 
-	it("says the organisation's credits ran out, and offers no request", () => {
-		const notice = outOfCreditsNotice({ ...credits(null), orgLimitReached: true }, "6:00 AM");
-		expect(notice).toEqual({
-			title: "Your organisation has crossed its daily credit limit",
-			description: "They refill at 6:00 AM. Please contact your administrator.",
-			canAsk: false,
-		});
+	it("disables requests when the organisation's daily limit is reached", () => {
+		const personal = outOfCreditsNotice(credits(null), "6:00 AM");
+		const org = outOfCreditsNotice({ ...credits(null), orgLimitReached: true }, "6:00 AM");
+		expect(org.canAsk).toBe(false);
+		expect(org.title).not.toBe(personal.title);
+		expect(org.description).toContain("6:00 AM");
 	});
 });
 

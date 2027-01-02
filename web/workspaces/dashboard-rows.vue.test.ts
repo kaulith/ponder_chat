@@ -59,11 +59,18 @@ const dashboard = (changes: Partial<WorkspaceDashboard> = {}): WorkspaceDashboar
 
 const workspace = (dashboards: WorkspaceDashboard[]) => ({ id: "w1", slug: "people", name: "People team", dashboards, connectors: [] }) as unknown as WorkspaceDetail;
 
+const mounted: { unmount: () => void }[] = [];
 function mountRows(dashboards: WorkspaceDashboard[]) {
-	return mount(WorkspaceDashboards, { props: { workspace: workspace(dashboards), editable: false }, global: { stubs: { WorkspaceIcon: true, WorkspaceSetupCard: true } } });
+	const wrapper = mount(WorkspaceDashboards, {
+		props: { workspace: workspace(dashboards), editable: false },
+		global: { stubs: { WorkspaceIcon: true, WorkspaceSetupCard: true } },
+	});
+	mounted.push(wrapper);
+	return wrapper;
 }
 
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
 	stubs.phone.value = false;
 	stubs.sameTab.value = false;
 	sessionStorage.clear();
@@ -112,11 +119,15 @@ describe("a dashboard row that needs the person's own sign-in", () => {
 		await rows[1]?.trigger("click", { button: 0 });
 
 		expect(mocks.signIn).toHaveBeenCalledTimes(1);
-		expect(rows[0]?.find(".lucide-loader-circle").exists()).toBe(true);
 		finish(false);
 		await flushPromises();
-		expect(rows[0]?.find(".lucide-loader-circle").exists()).toBe(false);
 		expect(takeDashboardAfterSignIn({ workspace: "people", connector: "c1", failed: false })).toEqual({ workspace: "people", dashboard: "headcount" });
+
+		// Once the first sign-in settles, tapping the second row can start its own sign-in.
+		mocks.signIn.mockResolvedValueOnce(false);
+		await rows[1]?.trigger("click", { button: 0 });
+		await flushPromises();
+		expect(mocks.signIn).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not open the dashboard when the page was left before the sign-in answered", async () => {

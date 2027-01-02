@@ -6,63 +6,82 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as RateLimits from "./RateLimits.ts";
+import { LIMITS } from "./RateLimits.ts";
 
 const take = (limit: RateLimits.LimitName, key: string) => RateLimits.RateLimits.use((limits) => limits.take(limit, key));
 
 describe("RateLimits", () => {
-	it.effect("allows 12 messages a minute, then says how long to wait", () =>
+	it.effect("enforces the short chat window, reports wait time, and isolates other people and limits", () =>
 		Effect.gen(function* () {
-			for (let i = 0; i < 12; i++) {
+			const [shortWindow] = LIMITS.chat;
+			const windowSeconds = shortWindow.ms / 1000;
+			for (let i = 0; i < shortWindow.max; i++) {
 				assert.strictEqual(yield* take("chat", "ana"), 0);
 				yield* TestClock.adjust("1 second");
 			}
-			// The first message was 12 seconds ago: it leaves the window in 48 seconds.
-			assert.strictEqual(yield* take("chat", "ana"), 48);
+			const expectedWait = windowSeconds - shortWindow.max;
+			assert.strictEqual(yield* take("chat", "ana"), expectedWait);
 			// Someone else, and another limit, are not affected.
 			assert.strictEqual(yield* take("chat", "ben"), 0);
 			assert.strictEqual(yield* take("search", "ana"), 0);
-			yield* TestClock.adjust("48 seconds");
+			yield* TestClock.adjust(`${expectedWait} seconds`);
 			assert.strictEqual(yield* take("chat", "ana"), 0);
 		}).pipe(Effect.provide(RateLimits.layer)),
 	);
 
-	it.effect("allows 300 uploads per 10 minutes and 1,500 per rolling day", () =>
+	it.effect("enforces both the short and daily upload windows", () =>
 		Effect.gen(function* () {
-			for (let batch = 0; batch < 5; batch++) {
-				for (let i = 0; i < 300; i++) assert.strictEqual(yield* take("upload", "ana"), 0);
-				if (batch === 0) assert.strictEqual(yield* take("upload", "ana"), 600);
-				yield* TestClock.adjust("10 minutes");
+			const [shortWindow, dailyWindow] = LIMITS.upload;
+			const batches = Math.ceil(dailyWindow.max / shortWindow.max);
+			const shortSeconds = shortWindow.ms / 1000;
+			const dailySeconds = dailyWindow.ms / 1000;
+			let sent = 0;
+			for (let batch = 0; batch < batches; batch++) {
+				const count = Math.min(shortWindow.max, dailyWindow.max - sent);
+				for (let i = 0; i < count; i++) {
+					assert.strictEqual(yield* take("upload", "ana"), 0);
+					sent++;
+				}
+				if (batch === 0 && sent < dailyWindow.max) assert.strictEqual(yield* take("upload", "ana"), shortSeconds);
+				yield* TestClock.adjust(`${shortSeconds} seconds`);
 			}
-			// The first batch was 50 minutes ago and still counts toward the daily limit.
-			assert.strictEqual(yield* take("upload", "ana"), (24 * 60 - 50) * 60);
+			const elapsed = batches * shortSeconds;
+			const remaining = dailySeconds - elapsed;
+			assert.strictEqual(yield* take("upload", "ana"), remaining);
 			assert.strictEqual(yield* take("upload", "ben"), 0);
-			yield* TestClock.adjust("1390 minutes");
+			yield* TestClock.adjust(`${remaining} seconds`);
 			assert.strictEqual(yield* take("upload", "ana"), 0);
 		}).pipe(Effect.provide(RateLimits.layer)),
 	);
 
 	it.effect("a refused use is not counted", () =>
 		Effect.gen(function* () {
-			for (let i = 0; i < 3; i++) assert.strictEqual(yield* take("creditRequest", "ana"), 0);
-			assert.strictEqual(yield* take("creditRequest", "ana"), 3600);
-			yield* TestClock.adjust("30 minutes");
-			assert.strictEqual(yield* take("creditRequest", "ana"), 1800);
-			yield* TestClock.adjust("30 minutes");
-			// All three left the hour together; the refusals in between did not count.
-			for (let i = 0; i < 3; i++) assert.strictEqual(yield* take("creditRequest", "ana"), 0);
+			const [window] = LIMITS.creditRequest;
+			const windowSeconds = window.ms / 1000;
+			const halfSeconds = windowSeconds / 2;
+			for (let i = 0; i < window.max; i++) assert.strictEqual(yield* take("creditRequest", "ana"), 0);
+			assert.strictEqual(yield* take("creditRequest", "ana"), windowSeconds);
+			yield* TestClock.adjust(`${halfSeconds} seconds`);
+			assert.strictEqual(yield* take("creditRequest", "ana"), halfSeconds);
+			yield* TestClock.adjust(`${halfSeconds} seconds`);
+			// All uses left the window together; the refusals in between did not count.
+			for (let i = 0; i < window.max; i++) assert.strictEqual(yield* take("creditRequest", "ana"), 0);
 		}).pipe(Effect.provide(RateLimits.layer)),
 	);
 
-	it.effect("allows 10 chat emails per person in a rolling hour", () =>
+	it.effect("enforces the rolling hourly sendEmail window", () =>
 		Effect.gen(function* () {
-			for (let i = 0; i < 10; i++) {
+			const [window] = LIMITS.sendEmail;
+			const windowSeconds = window.ms / 1000;
+			for (let i = 0; i < window.max; i++) {
 				assert.strictEqual(yield* take("sendEmail", "ana"), 0);
 				yield* TestClock.adjust("1 minute");
 			}
-			assert.strictEqual(yield* take("sendEmail", "ana"), 50 * 60);
+			const expectedWait = windowSeconds - window.max * 60;
+			assert.strictEqual(yield* take("sendEmail", "ana"), expectedWait);
 			assert.strictEqual(yield* take("sendEmail", "ben"), 0);
-			yield* TestClock.adjust("50 minutes");
-			// Only the first of the ten has left the hour.
+			yield* TestClock.adjust(`${expectedWait} seconds`);
+			// Only the first use has left the rolling window.
 			assert.strictEqual(yield* take("sendEmail", "ana"), 0);
 			assert.strictEqual(yield* take("sendEmail", "ana"), 60);
 		}).pipe(Effect.provide(RateLimits.layer)),
@@ -70,15 +89,17 @@ describe("RateLimits", () => {
 
 	it.effect("the longer window holds when the short one is free", () =>
 		Effect.gen(function* () {
-			// 200 messages an hour: 12 a minute for 17 minutes reaches it.
+			const [shortWindow, longWindow] = LIMITS.chat;
+			const rounds = Math.ceil(longWindow.max / shortWindow.max);
+			const shortSeconds = shortWindow.ms / 1000;
+			const longSeconds = longWindow.ms / 1000;
 			let allowed = 0;
-			for (let minute = 0; minute < 17; minute++) {
-				for (let i = 0; i < 12; i++) if ((yield* take("chat", "ana")) === 0) allowed++;
-				yield* TestClock.adjust("1 minute");
+			for (let round = 0; round < rounds; round++) {
+				for (let i = 0; i < shortWindow.max; i++) if ((yield* take("chat", "ana")) === 0) allowed++;
+				yield* TestClock.adjust(`${shortSeconds} seconds`);
 			}
-			assert.strictEqual(allowed, 200);
-			// The first of the hour's 200 was 17 minutes ago: 43 minutes to wait.
-			assert.strictEqual(yield* take("chat", "ana"), 43 * 60);
+			assert.strictEqual(allowed, longWindow.max);
+			assert.strictEqual(yield* take("chat", "ana"), longSeconds - rounds * shortSeconds);
 		}).pipe(Effect.provide(RateLimits.layer)),
 	);
 

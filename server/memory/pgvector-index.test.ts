@@ -5,7 +5,7 @@
  * check `memory.check.ts --index` runs the same with real embeddings.
  */
 import * as PgClient from "@effect/sql-pg/PgClient";
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import type { OpenRouterProvider } from "@openrouter/ai-sdk-provider";
 import { MockEmbeddingModelV4 } from "ai/test";
 import * as Effect from "effect/Effect";
@@ -46,9 +46,23 @@ const run = Math.random().toString(36).slice(2, 10);
 const owner = (name: string) => `test-${run}-${name}`;
 
 /** Keeps what the person said as a fact. */
-const extract: Extractor = ({ turn }) => Effect.succeed({ summary: "Saved", operations: [{ op: "add", kind: "fact", text: turn.user, quote: turn.user, reason: "said" }], model: "fake" });
+const extract: Extractor = ({ turn }) =>
+	Effect.succeed({ summary: "Saved", operations: [{ op: "add", kind: "fact", text: turn.user, quote: turn.user, reason: "said" }], model: "fake" });
 
 describe.skipIf(!url)("the pgvector index", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				const like = `test-${run}-%`;
+				yield* sql`delete from memory_vectors where owner like ${like}`;
+				yield* sql`delete from memories where owner like ${like}`;
+				yield* sql`delete from memory_saves where owner like ${like}`;
+				yield* sql`delete from runs where "user" like ${like}`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("finds a person's memories by meaning and by words, best first, and only theirs", () =>
 			Effect.gen(function* () {
@@ -61,7 +75,7 @@ describe.skipIf(!url)("the pgvector index", () => {
 					{ id: `${cook}-3`, owner: cook, text: "Writes Python at work" },
 					{ id: `${owner("other")}-1`, owner: owner("other"), text: "Runs every day" },
 				]);
-				assert.deepStrictEqual((yield* index.search(cook, "आज रात खाने में क्या बनाऊं?", 1)), [`${cook}-1`]);
+				assert.deepStrictEqual(yield* index.search(cook, "आज रात खाने में क्या बनाऊं?", 1), [`${cook}-1`]);
 				assert.deepStrictEqual((yield* index.search(cook, "how many km this week?", 2))[0], `${cook}-2`);
 				// Words count too: "Python" is in one memory's text.
 				assert.deepStrictEqual((yield* index.search(cook, "Python", 3))[0], `${cook}-3`);
@@ -71,7 +85,7 @@ describe.skipIf(!url)("the pgvector index", () => {
 				assert.notInclude(yield* index.search(cook, "marathon", 8), `${cook}-2`);
 				// Upsert replaces a memory's text.
 				yield* index.upsert([{ id: `${cook}-3`, owner: cook, text: "Runs half marathons" }]);
-				assert.deepStrictEqual((yield* index.search(cook, "marathon", 1)), [`${cook}-3`]);
+				assert.deepStrictEqual(yield* index.search(cook, "marathon", 1), [`${cook}-3`]);
 			}),
 		);
 
@@ -117,12 +131,18 @@ describe.skipIf(!url)("the pgvector index", () => {
 				yield* store.save(scope, { user: "I cook vegetarian food", assistant: "Ok." });
 				yield* store.save(scope, { user: "I run a marathon in March", assistant: "Ok." });
 				const recalled = yield* store.recall(scope, "what should I eat for dinner?");
-				assert.deepStrictEqual(recalled.fragments?.map((fragment) => fragment.text), ["I cook vegetarian food"]);
+				assert.deepStrictEqual(
+					recalled.fragments?.map((fragment) => fragment.text),
+					["I cook vegetarian food"],
+				);
 				assert.match(recalled.systemPrompt, /These are the 1 most relevant of 2 memories\./);
 
 				embeddingsDown = true;
 				const fallback = yield* store.recall(scope, "marathon").pipe(Effect.ensuring(Effect.sync(() => (embeddingsDown = false))));
-				assert.deepStrictEqual(fallback.fragments?.map((fragment) => fragment.text), ["I run a marathon in March"]);
+				assert.deepStrictEqual(
+					fallback.fragments?.map((fragment) => fragment.text),
+					["I run a marathon in March"],
+				);
 				assert.deepStrictEqual(lines, ["memory: index search failed, using Postgres: Embeddings (qwen/qwen3-embedding-8b) failed"]);
 
 				// A save whose index update fails is saved, and says so.
@@ -135,16 +155,5 @@ describe.skipIf(!url)("the pgvector index", () => {
 				assert.strictEqual((yield* store.list(scope)).length, 3);
 			}).pipe(Effect.provide(logger));
 		});
-
-		it.effect("cleans up", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				const like = `test-${run}-%`;
-				yield* sql`delete from memory_vectors where owner like ${like}`;
-				yield* sql`delete from memories where owner like ${like}`;
-				yield* sql`delete from memory_saves where owner like ${like}`;
-				yield* sql`delete from runs where "user" like ${like}`;
-			}),
-		);
 	});
 });

@@ -12,7 +12,7 @@ vi.mock("./skills", async (importOriginal) => {
 	};
 });
 
-import { SkillMenu, useSkillPicker } from "./picker";
+import { useSkillPicker } from "./picker";
 import { skills } from "./skills";
 
 function makeArea(initialValue = "") {
@@ -44,8 +44,7 @@ afterEach(() => {
 });
 
 describe("web/skills/picker", () => {
-	it("exports async SkillMenu component and opens picker on $ anywhere or / only at start", async () => {
-		expect(SkillMenu).toBeDefined();
+	it("opens picker on $ anywhere or / only at start", async () => {
 		const text = ref("");
 		const { area, textarea } = makeArea();
 		const areaRef = ref<HTMLElement | null>(area);
