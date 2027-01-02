@@ -645,6 +645,17 @@ The model sees two tools of our own (`server/search/schema.ts`), whatever runs t
 - Sources only: in a workspace chat with the web off, the workspace's guidance (`WORKSPACE_ONLY_GUIDANCE` in `server/workspaces/prompt.ts`) makes the documents the only source of facts. The model calls `offer_web_search` when they do not have the answer; the tool runs nothing, and the page draws it as "Search the web for this". That button sets the person's message to one search and asks again; the chat's own switch stays off.
 - Citations: the model cites with a Markdown link right after each fact. In the page, a link to a page that a search returned or `web_fetch` read shows as a small chip; hovering or focusing it shows the page's title and an excerpt.
 
+### Dictation
+
+The microphone in the message box (`web/Dictation.vue`) records a message, and its words go into the box to edit before sending. Transcription runs locally in the browser inside a Web Worker (`web/dictation/worker.ts`) using Telegram's TinyASR (`tinyasr-v10.wasm`, Apache 2.0).
+
+- Audio never leaves the browser. Recordings are decoded in memory to 16 kHz PCM and dropped as soon as transcription finishes; once sent, the dictated text is stored in the chat like any typed message.
+- Dictation costs no credits and uses no external speech API. On first use, the browser downloads the language pack (~30–37 MB) plus Silero VAD (~2 MB) and `tinylid` (~4 MB) from Hugging Face and keeps them in the Cache API (`ponder-dictation-v10`).
+- Holding Ctrl+Shift+Space records too (`web/dictation-keys.ts`), and letting go ends the recording. A short press leaves it on until the next press; Esc cancels it.
+- Spoken language detection (`tinylid`) routes among 75 supported languages, switching away from the person's fallback language only above 0.70 confidence.
+- The person's name and workspace names bias TinyASR's beam search (`tinyasr_file_set_context`) so proper nouns spell right.
+- Browsers record only on HTTPS or `localhost`.
+
 ### Prompt injection
 
 A page, an email from a connector or an attached file can hold text that tells the model what to do. The model can't reliably tell that text from the person's, so Ponder does not rely on the model to ignore it. It closes the ways that private data could leave without the person seeing it:

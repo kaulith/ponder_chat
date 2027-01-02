@@ -3,7 +3,7 @@ import BrandLogo from "./BrandLogo.vue";
 import type { FileUIPart, ReasoningUIPart, UIMessage } from "ai";
 import { Button } from "frappe-ui";
 import { Alert, OutOfCredits } from "./lazy-alert";
-import { computed, defineAsyncComponent, getCurrentScope, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from "vue";
+import { computed, defineAsyncComponent, getCurrentScope, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type CSSProperties, type Ref } from "vue";
 import { clockTime, dayAndTime } from "./dates";
 import { me } from "./account";
 import { client } from "./api";
@@ -35,6 +35,8 @@ import { withoutRecoveredFailures } from "./recovered-steps";
 import { displayOf } from "./tool-lines";
 import { askedWith, offersWebSearch, savedWebChoice, useWebTools, webLabel, withWebOnce } from "./web-tools";
 import WebTools from "./WebTools.vue";
+import Dictation from "./Dictation.vue";
+import { auraStyleFor, NEUTRAL_SPECTRUM, type DictationPhase } from "./dictation/state";
 // The replies, their parts and the quotes are their own chunk (transcript.ts): a new chat draws without them.
 import {
 	CitationChip,
@@ -785,6 +787,31 @@ function replyModel(message: UIMessage, messageIndex: number) {
 function replyModelId(message: UIMessage) {
 	return (message.metadata as { model?: string } | undefined)?.model;
 }
+
+const DictationBar = defineAsyncComponent(once(() => import("./DictationBar.vue")));
+const dictationOpen = ref(false);
+const dictationPhase = ref<DictationPhase>("idle");
+const dictationAura = ref<CSSProperties>({ opacity: 0, transform: "scale(0.92)", filter: "blur(14px)" });
+const dictationBar = ref<{ finish: () => void; cancel: () => void } | null>(null);
+const dictationActive = computed(() => dictationPhase.value !== "idle");
+const dictationBusy = computed(() => dictationPhase.value === "starting" || dictationPhase.value === "downloading" || dictationPhase.value === "transcribing");
+
+function startDictation() {
+	dictationOpen.value = true;
+	dictationPhase.value = "starting";
+	dictationAura.value = auraStyleFor("starting", 0.18, NEUTRAL_SPECTRUM, 0);
+}
+
+function insertDictation(words: string) {
+	input.value = [input.value.trimEnd(), words].filter(Boolean).join(" ");
+}
+
+function closeDictation() {
+	dictationOpen.value = false;
+	dictationPhase.value = "idle";
+	dictationAura.value = auraStyleFor("idle", 0, NEUTRAL_SPECTRUM, 0);
+	void nextTick(() => composer.value?.querySelector("textarea")?.focus());
+}
 </script>
 
 <template>
@@ -795,7 +822,12 @@ function replyModelId(message: UIMessage) {
 	</Teleport>
 	<div ref="area" class="relative min-h-0 flex-1">
 		<Transition leave-active-class="transition-opacity duration-150 ease-out-strong motion-reduce:transition-none" leave-to-class="opacity-0" @before-leave="pinInPlace">
-			<ConversationEmptyState v-if="landing" class="gap-4 !pb-8 sm:!justify-end sm:!pb-6">
+			<ConversationEmptyState
+				v-if="landing"
+				class="gap-4 !pb-8 transition-[opacity,transform] ease-out-strong motion-reduce:transition-none sm:!justify-end sm:!pb-6"
+				:class="dictationActive ? 'pointer-events-none -translate-y-2 scale-[0.98] opacity-0 duration-150 delay-0' : 'translate-y-0 scale-100 opacity-100 duration-300 delay-75'"
+				:aria-hidden="dictationActive || undefined"
+			>
 				<BrandLogo class="size-11" />
 				<div class="space-y-2">
 					<p class="text-4xl-semibold text-ink-gray-9">What's on your mind?</p>
@@ -990,9 +1022,12 @@ function replyModelId(message: UIMessage) {
 			<Suggestions
 				v-if="landing && !outOfCredits"
 				layout="responsive"
-				:class="{ 'max-sm:hidden sm:invisible': askIn }"
-				:inert="!!askIn"
-				class="-mx-4 w-[calc(100%+2rem)] px-4 sm:[@media(pointer:coarse)]:gap-y-4 [@media(pointer:coarse)]:-my-1.5 [@media(pointer:coarse)]:py-1.5 sm:w-full [--scroll-fade-size:40px] sm:order-last sm:mx-0 sm:px-0 sm:mt-1"
+				:class="[
+					{ 'max-sm:hidden sm:invisible': askIn },
+					dictationActive ? 'pointer-events-none translate-y-2 scale-[0.98] opacity-0 duration-150 delay-0' : 'translate-y-0 scale-100 opacity-100 duration-300 delay-75',
+				]"
+				:inert="Boolean(askIn) || dictationActive"
+				class="-mx-4 w-[calc(100%+2rem)] px-4 transition-[opacity,transform] ease-out-strong motion-reduce:transition-none sm:[@media(pointer:coarse)]:gap-y-4 [@media(pointer:coarse)]:-my-1.5 [@media(pointer:coarse)]:py-1.5 sm:w-full [--scroll-fade-size:40px] sm:order-last sm:mx-0 sm:px-0 sm:mt-1"
 			>
 				<Suggestion v-for="suggestion in suggestions" :key="suggestion" :suggestion="suggestion" @select="send" />
 			</Suggestions>
@@ -1017,59 +1052,91 @@ function replyModelId(message: UIMessage) {
 				@hover="(index) => (skillActive = index)"
 			/>
 			<PromptInputQueue v-model:editing="queueEditing" :items="queue.items.value" @steer="queue.steer" @remove="queue.remove" @update="queue.update" @reorder="queue.reorder" />
-			<PromptInput
-				ref="promptInput"
-				v-model="input"
-				queue
-				:status="status"
-				:disabled="uploading || outOfCredits || workspace.lostAccess.value"
-				:accept="acceptedFiles"
-				:ready="skillChips.length > 0 || citeChips.length > 0"
-				@submit="send($event.text, $event.files)"
-				@stop="queue.stop"
-			>
-				<PromptInputHeader />
-				<div v-if="skillChips.length || citeChips.length" data-slot="prompt-input-skills" class="flex flex-wrap gap-1.5 px-3 pt-3 [@media(pointer:coarse)]:gap-y-5">
-					<SkillChip v-for="name in skillChips" :key="name" :name="name" removable @remove="removeSkill(name)" />
-					<CitationChip
-						v-for="(citation, index) in citeChips"
-						:key="`${citation.messageId}:${citation.start}:${citation.end}`"
-						:citation="citation"
-						composer
-						:editing="editingCite === index"
-						:anchor="editingCite === index ? citeAnchor : null"
-						@reveal="revealQuote(citation)"
-						@edit="editComment(index)"
-						@remove="removeCite(index)"
-						@save="saveComment(index, $event)"
-						@send="
-							saveComment(index, $event);
-							promptInput?.submit();
-						"
-						@cancel="cancelComment(index)"
-					/>
-				</div>
-				<PromptInputTextarea :placeholder="placeholder" :autofocus="!offerWelcome || outOfCredits" />
-				<PromptInputFooter>
-					<PromptInputTools class="shrink-0">
-						<PromptInputAttachButton />
-						<WebTools
-							v-model:web="webTools.web.value"
-							v-model:research="webTools.research.value"
-							:in-workspace="Boolean(workspace.chosen.value)"
-							:disabled="outOfCredits || workspace.lostAccess.value"
+			<div class="relative">
+				<!-- Diffused voice-reactive ambient rainbow shadow behind the composer during dictation (no border). -->
+				<div
+					data-slot="dictation-aura"
+					class="pointer-events-none absolute -inset-1 rounded-7 will-change-transform motion-reduce:transition-none"
+					:class="dictationPhase === 'recording' ? '' : 'transition-[opacity,transform,filter] duration-300 ease-out-strong'"
+					:style="dictationAura"
+					aria-hidden="true"
+				/>
+				<PromptInput
+					ref="promptInput"
+					v-model="input"
+					class="relative"
+					queue
+					:status="status"
+					:disabled="uploading || outOfCredits || workspace.lostAccess.value"
+					:accept="acceptedFiles"
+					:ready="skillChips.length > 0 || citeChips.length > 0"
+					@submit="send($event.text, $event.files)"
+					@stop="queue.stop"
+				>
+					<PromptInputHeader />
+					<div v-if="skillChips.length || citeChips.length" data-slot="prompt-input-skills" class="flex flex-wrap gap-1.5 px-3 pt-3 [@media(pointer:coarse)]:gap-y-5">
+						<SkillChip v-for="name in skillChips" :key="name" :name="name" removable @remove="removeSkill(name)" />
+						<CitationChip
+							v-for="(citation, index) in citeChips"
+							:key="`${citation.messageId}:${citation.start}:${citation.end}`"
+							:citation="citation"
+							composer
+							:editing="editingCite === index"
+							:anchor="editingCite === index ? citeAnchor : null"
+							@reveal="revealQuote(citation)"
+							@edit="editComment(index)"
+							@remove="removeCite(index)"
+							@save="saveComment(index, $event)"
+							@send="
+								saveComment(index, $event);
+								promptInput?.submit();
+							"
+							@cancel="cancelComment(index)"
 						/>
-						<WorkspacePicker v-if="workspace.pickable.value" v-model="workspace.chosen.value" />
-						<span v-if="uploading" class="px-1.5 text-xs text-ink-gray-6">Uploading…</span>
-					</PromptInputTools>
-					<!-- The model by Send: what the message goes to, beside sending it. Its list opens from the right edge.
-					     The tools on the left keep their size; on a narrow phone a long model name is cut short instead. -->
-					<div class="flex min-w-0 items-center justify-end gap-1">
-						<ModelSelector v-if="models.length" v-model="threadModel" :models="models" label="Model" align="end" />
-						<PromptInputSubmit />
 					</div>
-				</PromptInputFooter>
-			</PromptInput>
+					<PromptInputTextarea :placeholder="placeholder" :autofocus="!offerWelcome || outOfCredits" />
+					<PromptInputFooter>
+						<DictationBar
+							v-if="dictationOpen"
+							ref="dictationBar"
+							@phase="dictationPhase = $event"
+							@aura="dictationAura = $event"
+							@insert="insertDictation"
+							@done="closeDictation"
+						/>
+						<div v-if="dictationOpen && !dictationBar" class="flex min-h-8 w-full items-center justify-end pr-2 text-xs text-ink-gray-6">Starting…</div>
+						<PromptInputTools v-show="!dictationActive" class="shrink-0">
+							<PromptInputAttachButton />
+							<WebTools
+								v-model:web="webTools.web.value"
+								v-model:research="webTools.research.value"
+								:in-workspace="Boolean(workspace.chosen.value)"
+								:disabled="outOfCredits || workspace.lostAccess.value"
+							/>
+							<WorkspacePicker v-if="workspace.pickable.value" v-model="workspace.chosen.value" />
+							<span v-if="uploading" class="px-1.5 text-xs text-ink-gray-6">Uploading…</span>
+						</PromptInputTools>
+						<!-- The model by Send: what the message goes to, beside sending it. Its list opens from the right edge.
+					     The tools on the left keep their size; on a narrow phone a long model name is cut short instead. -->
+						<div v-show="!dictationActive" class="flex min-w-0 items-center justify-end gap-1 [@media(pointer:coarse)]:gap-3.5 [@media(pointer:coarse)]:pl-1">
+							<div v-if="models.length" class="flex min-w-0">
+								<ModelSelector v-model="threadModel" :models="models" label="Model" align="end" />
+							</div>
+							<Dictation
+								:disabled="outOfCredits || workspace.lostAccess.value"
+								:active="dictationOpen"
+								:recording="dictationPhase === 'recording'"
+								:busy="dictationBusy"
+								:container="composer"
+								@start="startDictation"
+								@finish="dictationBar?.finish()"
+								@cancel="dictationBar?.cancel()"
+							/>
+							<PromptInputSubmit />
+						</div>
+					</PromptInputFooter>
+				</PromptInput>
+			</div>
 		</div>
 	</footer>
 	<CiteSelection v-if="!landing" :area="area" @cite="cite" />
