@@ -12,26 +12,29 @@ test("an admin sees the people page", async ({ page, admin }) => {
 test("an admin sets how much Auto may spend, and the next reply asks for it", async ({ page, admin, fake }) => {
 	void admin;
 	const tier = async () => (await jsonOf<{ autoCostTier: string }>(await page.request.get("/api/admin/settings"))).autoCostTier;
-	expect(await tier()).toBe("medium");
+	const initialTier = await tier();
+	expect(["low", "medium", "high"]).toContain(initialTier);
+	const targetTier = initialTier === "high" ? "low" : "high";
+	const labelOf = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 	try {
 		await page.goto("/admin/settings");
 		const select = page.getByRole("dialog").getByLabel("Auto cost level");
 		await select.click();
-		await page.getByRole("option", { name: "High" }).click();
+		await page.getByRole("option", { name: labelOf(targetTier) }).click();
 		await expect(page.getByText("Auto cost level saved")).toBeVisible();
-		expect(await tier()).toBe("high");
+		expect(await tier()).toBe(targetTier);
 
 		await page.goto("/");
 		await chat.send(page, "Spend more, tier test");
 		await chat.idle(page);
 		const [call] = await fake.calls("tier test");
-		expect(call.plugins).toContainEqual(expect.objectContaining({ id: "auto-router", cost_tier: "high" }));
+		expect(call.plugins).toContainEqual(expect.objectContaining({ id: "auto-router", cost_tier: targetTier }));
 
 		await page.goto("/admin/activity");
 		await expect(page.getByText("Changed what Auto may spend").first()).toBeVisible();
-		await expect(page.getByText("Medium → High").first()).toBeVisible();
+		await expect(page.getByText(`${labelOf(initialTier)} → ${labelOf(targetTier)}`).first()).toBeVisible();
 	} finally {
-		await page.request.put("/api/admin/settings/auto-cost-tier", { data: { tier: "medium" }, headers: { Origin: e2e.baseUrl } });
+		await page.request.put("/api/admin/settings/auto-cost-tier", { data: { tier: initialTier }, headers: { Origin: e2e.baseUrl } });
 	}
 });
 
@@ -39,6 +42,7 @@ test("an admin sets the largest chat file and workspace PDF, and each refuses a 
 	void admin;
 	const megabyte = 1024 * 1024;
 	const headers = { Origin: e2e.baseUrl };
+	const initial = await jsonOf<{ maxFileMb: number; maxDocumentMb: number }>(await page.request.get("/api/admin/settings"));
 	const csv = (name: string, size: number) => ({ name, mimeType: "text/csv", buffer: Buffer.alloc(size, "a") });
 	const pdf = (name: string, size: number) => ({ name, mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(size - 9, " ")]) });
 	try {
@@ -74,8 +78,8 @@ test("an admin sets the largest chat file and workspace PDF, and each refuses a 
 		const refused = await page.request.post(`/api/workspaces/${id}/documents`, { multipart: { file: pdf("dialysis-manual.pdf", 2 * megabyte + 1) }, headers });
 		expect(await jsonOf(refused)).toEqual({ error: "“dialysis-manual.pdf” is larger than 2 MB.", reason: "too-large" });
 	} finally {
-		await page.request.put("/api/admin/settings/max-file-size", { data: { mb: 10 }, headers });
-		await page.request.put("/api/admin/settings/max-document-size", { data: { mb: 10 }, headers });
+		await page.request.put("/api/admin/settings/max-file-size", { data: { mb: initial.maxFileMb }, headers });
+		await page.request.put("/api/admin/settings/max-document-size", { data: { mb: initial.maxDocumentMb }, headers });
 	}
 });
 

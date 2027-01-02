@@ -1,9 +1,8 @@
 /**
  * The organisation's logo. `prepareLogo` needs nothing; the table runs on a real Postgres
- * (TEST_DATABASE_URL, vitest.config.ts). The table holds one logo per theme for the whole
- * database, so the test keeps what it found and puts it back at the end.
+ * (TEST_DATABASE_URL, vitest.config.ts) in a schema of its own dropped in afterAll.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,7 +13,12 @@ import * as Database from "../runtime/Database.ts";
 import * as Branding from "./Branding.ts";
 
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#123456"/></svg>');
-const bigPng = () => Effect.promise(() => sharp({ create: { width: 2000, height: 1000, channels: 4, background: "#ff0000" } }).jpeg().toBuffer());
+const bigPng = () =>
+	Effect.promise(() =>
+		sharp({ create: { width: 2000, height: 1000, channels: 4, background: "#ff0000" } })
+			.jpeg()
+			.toBuffer(),
+	);
 
 /** The reason an upload was refused, or "other" for another failure. */
 const refusal = <A, E>(effect: Effect.Effect<A, E>) => Effect.flip(effect).pipe(Effect.map((error) => (error instanceof Branding.LogoRefused ? error.reason : "other")));
@@ -53,22 +57,29 @@ describe("prepareLogo", () => {
 	);
 });
 
-const url = process.env.TEST_DATABASE_URL;
-const layer = Branding.layer.pipe(Layer.provideMerge(Database.layer), Layer.provide(PonderConfig.layerFromEnv(url ? { DATABASE_URL: url } : {})));
+const base = process.env.TEST_DATABASE_URL;
+const schema = `test_branding_${Math.random().toString(36).slice(2, 10)}`;
+const url = base !== undefined ? `${base}${base.includes("?") ? "&" : "?"}options=${encodeURIComponent(`-csearch_path=${schema}`)}` : undefined;
+const layer = Branding.layer.pipe(Layer.provideMerge(Database.layer), Layer.provide(PonderConfig.layerFromEnv(url !== undefined ? { DATABASE_URL: url } : {})));
 
-describe.skipIf(!url)("Branding", () => {
+describe.skipIf(base === undefined)("Branding", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql.literal(schema)} cascade`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
-		let found: readonly { theme: string; data: Uint8Array; media_type: string; updated_by: string | null; updated_at: Date }[] = [];
-
-		it.effect("migrates twice, and starts with Ponder's logo", () =>
+		it.effect("migrates twice, and starts with no custom logo", () =>
 			Effect.gen(function* () {
 				const branding = yield* Branding.Branding;
 				const sql = yield* PgClient.PgClient;
+				yield* sql`create schema ${sql.literal(schema)}`;
 				yield* branding.migrate;
 				yield* branding.migrate;
-				found = yield* sql<{ theme: string; data: Uint8Array; media_type: string; updated_by: string | null; updated_at: Date }>`select theme, data, media_type, updated_by, updated_at from branding_logos`;
-				yield* sql`delete from branding_logos`;
-				yield* branding.remove("light");
 				assert.deepStrictEqual(yield* branding.versions, { light: null, dark: null });
 				assert.isTrue(Option.isNone(yield* branding.logo("dark")));
 			}),
@@ -106,16 +117,6 @@ describe.skipIf(!url)("Branding", () => {
 				assert.isTrue(yield* branding.remove("dark"));
 				assert.isFalse(yield* branding.remove("dark"));
 				assert.strictEqual((yield* branding.versions).dark, null);
-			}),
-		);
-
-		it.effect("puts the logos back", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`delete from branding_logos`;
-				for (const row of found) {
-					yield* sql`insert into branding_logos (theme, data, media_type, updated_by, updated_at) values (${row.theme}, ${row.data}, ${row.media_type}, ${row.updated_by}, ${row.updated_at})`;
-				}
 			}),
 		);
 	});

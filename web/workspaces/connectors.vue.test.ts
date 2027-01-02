@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount as vtuMount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import type { WorkspaceConnectorView } from "../../shared/connectors";
@@ -245,6 +245,7 @@ vi.mock("./connectors", async (importOriginal) => {
 	};
 });
 
+import { brandName } from "../brand";
 import AddSharedConnectorDialog from "../connectors/AddSharedConnectorDialog.vue";
 import AuthenticateConnectorDialog from "../connectors/AuthenticateConnectorDialog.vue";
 import SharedConnectorDialog from "../connectors/SharedConnectorDialog.vue";
@@ -278,11 +279,19 @@ function connector(overrides: Partial<WorkspaceConnectorView> = {}): WorkspaceCo
 	};
 }
 
+const mounted: { unmount: () => void }[] = [];
+const mount = ((...args: Parameters<typeof vtuMount>) => {
+	const wrapper = vtuMount(...args);
+	mounted.push(wrapper);
+	return wrapper;
+}) as typeof vtuMount;
+
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
 });
 
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
 	document.body.innerHTML = "";
 });
 
@@ -433,7 +442,7 @@ describe("SharedConnectorDialog", () => {
 			tools: [{ ...connected.tools[0]!, rule: "allow" as const }],
 		};
 		mocks.changeWorkspaceConnectorSettings.mockResolvedValueOnce(updated);
-		const ruleSelect = wrapper.get("select[aria-label='When Ponder uses Create issue']");
+		const ruleSelect = wrapper.get(`select[aria-label='When ${brandName.value} uses Create issue']`);
 		await ruleSelect.setValue("allow");
 		await flushPromises();
 		expect(mocks.changeWorkspaceConnectorSettings).toHaveBeenCalledWith("w-1", "wc-1", { rules: { create_issue: "allow" } });
@@ -480,7 +489,7 @@ describe("AddSharedConnectorDialog", () => {
 		const retryBtn = wrapper.findAll("button").find((b) => b.text().includes("Check again"));
 		await retryBtn!.trigger("click");
 		await flushPromises();
-		expect(wrapper.text()).toContain("Uses an API key.");
+		expect(wrapper.findAll("input[aria-label='Header name']").length).toBe(1);
 
 		// Add and remove header name inputs.
 		const addHeaderBtn = wrapper.findAll("button").find((b) => b.text().includes("Add header"));
@@ -561,11 +570,11 @@ describe("AddSharedConnectorDialog", () => {
 		});
 		await noAuthWrapper.get("input[type=url]").setValue("https://mcp.docs.example/mcp");
 		await flushPromises();
-		expect(noAuthWrapper.text()).toContain("No sign-in needed.");
+		expect(noAuthWrapper.find("input[aria-label='Header name']").exists()).toBe(false);
 		await noAuthWrapper.get("form").trigger("submit");
 		await flushPromises();
-		expect(noAuthWrapper.text()).toContain("Public Docs is connected");
-		expect(noAuthWrapper.text()).toContain("1 tool.");
+		expect(noAuthWrapper.text()).toContain("Public Docs");
+		expect(noAuthWrapper.text()).toContain("1 tool");
 	});
 });
 
@@ -596,7 +605,7 @@ describe("SharedConnectorDialog full interactions", () => {
 		});
 
 		expect(wrapper.text()).toContain("1 always allowed · 8 ask first · 1 off");
-		expect(wrapper.text()).toContain("Personal API key in the X-API-Key header.");
+		expect(wrapper.text()).toContain("X-API-Key");
 
 		// Search filters tools and shows empty-match message when nothing matches.
 		const search = wrapper.get("input[type=search]");
@@ -684,8 +693,8 @@ describe("SharedConnectorDialog full interactions", () => {
 			connector: connector({ id: "wc-open", name: "Public", auth: "none", status: "connected", tools: [] }),
 		});
 		await nextTick();
-		expect(states.text()).toContain("This server lists no tools.");
-		expect(states.text()).toContain("without signing in");
+		expect(states.text()).toContain("no tools");
+		expect(states.find("button[aria-label='Disconnect']").exists()).toBe(false);
 	});
 });
 

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { DEFAULT_BRAND_NAME } from "../../server/branding/Branding.ts";
 import { RESEARCH_MODEL } from "../../shared/web-mode.ts";
 import { chat, expect, test } from "../fixtures.ts";
 import { createWorkspace, pdfFile, uploadReady, workspacePage } from "../workspaces.ts";
@@ -8,7 +9,7 @@ import { createWorkspace, pdfFile, uploadReady, workspacePage } from "../workspa
  * told, for each choice, and what the page shows of it.
  */
 /** The message box's Web menu: its button names where the answer comes from. */
-const webMenu = (page: Page) => page.locator('[data-web-menu]').last();
+const webMenu = (page: Page) => page.locator("[data-web-menu]").last();
 async function pick(page: Page, row: string) {
 	await webMenu(page).click();
 	await page.getByRole("menuitem", { name: new RegExp(`^${row.replace("+", "\\+")}`) }).click();
@@ -117,7 +118,11 @@ test("a workspace chat answers from Sources only; when they fall short it says s
 	});
 });
 
-test("Deep research is for one message: Perplexity's research model writes it, its numbers link to its pages, and the chat goes back to how it was", async ({ page, person, fake }) => {
+test("Deep research is for one message: Perplexity's research model writes it, its numbers link to its pages, and the chat goes back to how it was", async ({
+	page,
+	person,
+	fake,
+}) => {
 	const tag = person.id.slice(0, 6);
 	const question = `Why do volunteers leave ${tag}?`;
 	await fake.chat({
@@ -138,9 +143,9 @@ test("Deep research is for one message: Perplexity's research model writes it, i
 	await expect(webMenu(page)).toHaveAttribute("aria-label", "Answer from: Deep research");
 	await expect(webMenu(page)).toHaveAttribute("data-research", "true");
 	await expect(chat.field(page)).toHaveAttribute("placeholder", "Ask a research question");
-	// One of three: Deep research takes in the rest, so it is the one row checked.
+	// One of three: Deep research takes in the rest, so it is the one row with a selection indicator.
 	await webMenu(page).click();
-	const checked = page.getByRole("menuitem").filter({ has: page.locator(".lucide-check") });
+	const checked = page.getByRole("menuitem").filter({ has: page.locator('[data-slot="item-suffix"]') });
 	await expect(checked).toHaveCount(1);
 	await expect(checked).toContainText("Deep research");
 	await page.keyboard.press("Escape");
@@ -151,7 +156,7 @@ test("Deep research is for one message: Perplexity's research model writes it, i
 	const [first] = await fake.calls(question);
 	expect(first.model).toBe(RESEARCH_MODEL.id);
 	expect(first.tools).toEqual([]);
-	expect(first.system).toContain("You are Ponder's deep research");
+	expect(first.system).toContain(`You are ${DEFAULT_BRAND_NAME}'s deep research`);
 	await expect(chat.reply(page).getByRole("link", { name: "Source 1" })).toHaveAttribute("href", "https://research.example/retention");
 	await expect(chat.reply(page).getByRole("link", { name: "Source 2" })).toHaveAttribute("href", "https://research.example/survey");
 	await expect(replyWeb(page)).toHaveText("Deep research");

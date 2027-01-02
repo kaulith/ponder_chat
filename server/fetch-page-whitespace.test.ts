@@ -8,18 +8,21 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import { tidy } from "./search/fetch-page.ts";
 
-
 /** What tidy was before: right, but slow on a long run of white space with no second line break. */
-const before = (text: string) => text.replace(/[ \t\f\v]+/g, " ").replace(/\s*\n\s*(\n\s*)+/g, "\n\n").trim();
+const before = (text: string) =>
+	text
+		.replace(/[ \t\f\v]+/g, " ")
+		.replace(/\s*\n\s*(\n\s*)+/g, "\n\n")
+		.trim();
 
 function milliseconds(body: () => void) {
-	const start = performance.now();
+	const start = process.threadCpuUsage();
 	body();
-	return performance.now() - start;
+	const used = process.threadCpuUsage(start);
+	return (used.user + used.system) / 1000;
 }
 
 describe("tidying a page's white space", () => {
-
 	test("spaces become one space and empty lines become one", () => {
 		assert.equal(tidy("  Title \t here\n\n\n\nFirst  line\nSecond line \n \n Third\r\n\r\nEnd\n"), "Title here\n\nFirst line\nSecond line\n\nThird\n\nEnd");
 		assert.equal(tidy("a  b\r\nc"), "a  b\r\nc");

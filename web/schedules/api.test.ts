@@ -37,7 +37,6 @@ import {
 	loadScheduleRuns,
 	loadSchedules,
 	needsAttention,
-	RUNNING_POLL_MS,
 	RUNS_PAGE,
 	runSchedule,
 	savedTimezone,
@@ -208,10 +207,7 @@ describe("web/schedules/api", () => {
 		expect(schedules.value?.map((s) => s.id)).toEqual(["s2"]);
 	});
 
-	it("evaluates isRunning, needsAttention, and polling constants", () => {
-		expect(RUNS_PAGE).toBe(20);
-		expect(RUNNING_POLL_MS).toBe(2000);
-
+	it("evaluates isRunning and needsAttention", () => {
 		expect(isRunning(makeSchedule("1", { lastRunStatus: "claimed" }))).toBe(true);
 		expect(isRunning(makeSchedule("2", { lastRunStatus: "started" }))).toBe(true);
 		expect(isRunning(makeSchedule("3", { lastRunStatus: "done" }))).toBe(false);

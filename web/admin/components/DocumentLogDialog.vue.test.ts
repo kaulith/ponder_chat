@@ -90,7 +90,7 @@ describe("DocumentLogDialog", () => {
 		await flushPromises();
 		expect(wrapper.get('[role="alert"]').text()).toContain("The log could not load.");
 		expect(wrapper.text()).not.toContain("to index");
-		expect(wrapper.get('[data-slot="document-progress"]').classes()).toContain("text-ink-red-6");
+		expect(wrapper.get('[data-slot="document-progress"]').text()).toContain("Failed");
 
 		mocks.get.mockResolvedValueOnce({ steps: STEPS });
 		await wrapper.get('[data-button="Try again"]').trigger("click");

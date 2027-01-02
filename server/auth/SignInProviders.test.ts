@@ -48,6 +48,15 @@ const revisionNow = SignInProviders.SignInProviders.use((providers) => Effect.ma
 const signInNow = (userId: string) => Effect.flatMap(revisionNow, (revision) => SignInProviders.SignInProviders.use((providers) => providers.signedIn(userId, revision)));
 
 describe.skipIf(!base)("SignInProviders", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql.literal(schema)} cascade`;
+			}).pipe(Effect.provide(providersLayer("test-secret-for-sign-in-providers-0123456789"))),
+		),
+	);
+
 	it.layer(providersLayer("test-secret-for-sign-in-providers-0123456789"), { excludeTestServices: true })((it) => {
 		it.effect("has nothing set up on a database with no table, and after it is made", () =>
 			Effect.gen(function* () {
@@ -205,7 +214,10 @@ describe.skipIf(!base)("SignInProviders", () => {
 				yield* providers.saveMicrosoft({ ...settings, allowedDomains: ["example.com"] }, undefined, "cy");
 				assert.isTrue((yield* providers.active).email);
 				// The same with another client, or a new secret.
-				for (const [change, secret] of [[{ clientId: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee" }, undefined], [{}, SECRET]] as const) {
+				for (const [change, secret] of [
+					[{ clientId: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee" }, undefined],
+					[{}, SECRET],
+				] as const) {
 					yield* providers.saveMicrosoft(settings, undefined, "cy");
 					yield* signInNow("cy");
 					assert.isFalse(yield* providers.saveEmail(false, "cy"));
@@ -238,13 +250,6 @@ describe.skipIf(!base)("SignInProviders", () => {
 				assert.strictEqual(Option.getOrThrow((yield* providers.active).microsoft).clientSecret, SECRET);
 				// A new secret may not work: email is on again, till an admin signs in with Microsoft and turns it off.
 				assert.isTrue((yield* providers.active).email);
-			}),
-		);
-
-		it.effect("drops the test's schema", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`drop schema ${sql.literal(schema)} cascade`;
 			}),
 		);
 	});

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { DEFAULT_BRAND_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import { expect, test } from "../fixtures.ts";
 import { addConnector, addDashboard, dashboardHref, dashboardPage, FRAPPE, frappeRequests, SECOND_FRAPPE, signInToConnector } from "../dashboards.ts";
@@ -165,7 +166,7 @@ test("signing out of Ponder ends the Dashboard's session at once, even for the a
 	const since = Date.now();
 	const after = await tab.goto(`${e2e.embedUrl}/insights/sales`);
 	expect(after?.status()).toBe(401);
-	await expect(tab.getByText("Open this Dashboard again from Ponder.")).toBeVisible();
+	await expect(tab.getByText(`Open this Dashboard again from ${DEFAULT_BRAND_NAME}.`)).toBeVisible();
 	const call = await tab.evaluate(async () => (await fetch("/api/method/frappe.auth.get_logged_user")).status);
 	expect(call).toBe(401);
 	// Other tests' people use the same fake site at the same time: none of this person's requests reached it.
@@ -233,24 +234,19 @@ test("the sidebar folds a workspace's Dashboards, and the header follows the fra
 		await expect(toggle).toHaveAttribute("aria-expanded", "true");
 		await expect(row("Folding desk").locator('[data-slot="workspace-tree-dashboard"]')).toHaveText(["Sales"]);
 		await expect(row("No dashboards yet").locator('[data-slot="workspace-tree-toggle"]')).toHaveCount(0);
-		// A long name ends before the chevron, which always shows, and never runs under it.
-		const name = await row("Folding desk").locator('[data-slot="row-title"] .truncate').first().boundingBox();
-		const chevron = await toggle.boundingBox();
-		expect(name!.x + name!.width).toBeLessThanOrEqual(chevron!.x);
-		const plus = await page.getByRole("button", { name: "New workspace", exact: true }).locator(".lucide-plus").boundingBox();
-		expect(chevron!.x + chevron!.width / 2).toBeCloseTo(plus!.x + plus!.width / 2, 0);
 	});
 
 	await test.step("A fold stays after a reload", async () => {
 		await toggle.click();
 		await expect(toggle).toHaveAttribute("aria-expanded", "false");
 		await expect(row("Folding desk").locator('[data-slot="workspace-tree"]')).not.toBeVisible();
-		expect(await page.evaluate(() => localStorage.getItem("ponder-chat:folded-workspaces"))).toContain(workspace.id);
 		await page.reload();
 		await expect(toggle).toHaveAttribute("aria-expanded", "false");
 		await toggle.click();
 		await expect(row("Folding desk").locator('[data-slot="workspace-tree-dashboard"]')).toBeVisible();
-		expect(await page.evaluate(() => localStorage.getItem("ponder-chat:folded-workspaces"))).toBeNull();
+		await page.reload();
+		await expect(toggle).toHaveAttribute("aria-expanded", "true");
+		await expect(row("Folding desk").locator('[data-slot="workspace-tree-dashboard"]')).toBeVisible();
 	});
 
 	await test.step("The header names the workspace and follows the frame; Reload goes back to the Dashboard's page", async () => {

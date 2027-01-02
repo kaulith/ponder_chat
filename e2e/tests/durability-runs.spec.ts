@@ -21,7 +21,12 @@ test("a run that fails without saving its reply is finished, and the page offers
 	await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
 	await expect(chat.stop(page)).toHaveCount(0);
 	// The call in flight is settled, so it is uncharged and the sweep gets its cost.
-	await expect.poll(async () => (await modelCalls(person)).some((call) => call.finish_reason === "started")).toBe(false);
+	await expect
+		.poll(async () => {
+			const calls = await modelCalls(person);
+			return calls.length > 0 && calls.every((call) => call.finish_reason !== "started");
+		})
+		.toBe(true);
 });
 
 test("a run cancelled without saving its reply is finished as stopped, with no Retry", async ({ page, fake }, testInfo) => {
@@ -38,5 +43,7 @@ test("a run cancelled without saving its reply is finished as stopped, with no R
 	await expect(page.getByText("Something went wrong")).toHaveCount(0);
 	await expect(chat.stop(page)).toHaveCount(0);
 	// The call in flight is charged what OpenRouter billed, once the sweep has its cost.
-	await expect.poll(async () => (await modelCalls(person)).some((call) => call.finish_reason === "stopped" && call.charged && call.cost_usd !== null), { timeout: 30_000 }).toBe(true);
+	await expect
+		.poll(async () => (await modelCalls(person)).some((call) => call.finish_reason === "stopped" && call.charged && call.cost_usd !== null), { timeout: 30_000 })
+		.toBe(true);
 });

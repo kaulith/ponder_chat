@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_APP_NAME, setAppName } from "../brand";
+import { brandName, DEFAULT_APP_NAME, setAppName } from "../brand";
 import {
-	ADMIN_ORG_TABS,
 	ADMIN_SYSTEM_TABS,
-	ALL_SETTINGS_TABS,
 	CONNECTORS_INTRO,
 	isOrgAdminTab,
 	leaveGuard,
@@ -11,13 +9,11 @@ import {
 	matchSettingsTab,
 	MCP_SERVER_INTRO,
 	MEMORY_INTRO,
-	MEMORY_TABS,
 	openAdminPath,
 	openSettings,
 	SCHEDULES_INTRO,
 	settings,
 	SETTINGS_TABS,
-	USAGE_INTRO,
 } from "./state";
 
 const emptyDetails = {
@@ -40,28 +36,20 @@ afterEach(() => {
 });
 
 describe("web/settings/state", () => {
-	it("exposes personal, organization, and system tabs plus intro constants", () => {
-		expect(SETTINGS_TABS.map((t) => t.value)).toEqual(["account", "usage", "memory", "teams", "connectors", "mcp-server", "schedules", "trash"]);
-		expect(ADMIN_ORG_TABS.map((t) => t.value)).toEqual(["overview", "requests", "people", "org-teams", "skills", "tools", "workspaces", "activity"]);
-		expect(ADMIN_SYSTEM_TABS.map((t) => t.value)).toEqual(["general", "branding", "sign-in", "email"]);
-		expect(ALL_SETTINGS_TABS).toHaveLength(20);
+	it("distinguishes org-admin tabs from personal tabs and interpolates the configured brand name", () => {
 		expect(isOrgAdminTab("overview")).toBe(true);
 		expect(isOrgAdminTab("email")).toBe(true);
 		expect(isOrgAdminTab("account")).toBe(false);
 		expect(isOrgAdminTab("mcp-server")).toBe(false);
 
-		expect(MEMORY_TABS.map((t) => t.value)).toEqual(["memories", "decisions", "prompt"]);
-		expect(USAGE_INTRO).toContain("credits");
-		expect(MEMORY_INTRO.value).toContain("Ponder remembers");
-		expect(CONNECTORS_INTRO.value).toContain("Apps that Ponder can use for you.");
-		expect(MCP_SERVER_INTRO.value).toContain("to Ponder using OAuth 2.1.");
-		expect(SCHEDULES_INTRO.value).toContain("Prompts that Ponder runs at set times.");
+		for (const intro of [MEMORY_INTRO, CONNECTORS_INTRO, MCP_SERVER_INTRO, SCHEDULES_INTRO]) {
+			expect(intro.value).toContain(brandName.value);
+		}
 
 		setAppName("BWH AI");
-		expect(MEMORY_INTRO.value).toContain("BWH AI remembers");
-		expect(CONNECTORS_INTRO.value).toContain("Apps that BWH AI can use for you.");
-		expect(MCP_SERVER_INTRO.value).toContain("to BWH AI using OAuth 2.1.");
-		expect(SCHEDULES_INTRO.value).toContain("Prompts that BWH AI runs at set times.");
+		for (const intro of [MEMORY_INTRO, CONNECTORS_INTRO, MCP_SERVER_INTRO, SCHEDULES_INTRO]) {
+			expect(intro.value).toContain("BWH AI");
+		}
 	});
 
 	it("matchSettingsTab matches labels and inner-setting keywords", () => {

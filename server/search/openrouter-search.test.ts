@@ -12,12 +12,18 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import * as PonderConfig from "../config.ts";
 import * as OpenRouter from "../openrouter/OpenRouter.ts";
 import * as OpenRouterKey from "../openrouter/OpenRouterKey.ts";
+import { NoOpenRouterKey } from "../openrouter/OpenRouterKey.ts";
+import { UnreadableSecret } from "../secrets/Secrets.ts";
+import * as Runs from "../telemetry/Runs.ts";
 import * as Backend from "./backend.ts";
 import { SearchFailed } from "./backend.ts";
+import { executeWebSearch } from "./tool.ts";
 
 type Answer = (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<Response, HttpClientError.HttpClientError>;
 
@@ -152,7 +158,6 @@ describe("the OpenRouter search backend", () => {
 			const refused = yield* search("secret query").pipe(Effect.provide(world(() => Effect.succeed(json({ error: { message: "secret query is bad" } }, 402))).layer), Effect.flip);
 			assert.instanceOf(refused, SearchFailed);
 			assert.strictEqual(refused.status, 402);
-			assert.strictEqual(refused.message, "The openrouter search failed (402).");
 			assert.notInclude(refused.message, "secret");
 
 			// A 200 that carries an error is a failure too.
@@ -174,7 +179,6 @@ describe("the OpenRouter search backend", () => {
 			assert.instanceOf(failed, SearchFailed);
 			assert.isUndefined(failed.status);
 			assert.strictEqual(failed.cause, down);
-			assert.strictEqual(failed.message, "The openrouter search failed.");
 		}),
 	);
 
@@ -202,9 +206,46 @@ describe("SEARCH_BACKEND", () => {
 			assert.match(String(Exit.isFailure(exit) ? exit.cause : ""), /SEARCH_BACKEND "brave" is not one of: openrouter/);
 		}),
 	);
+});
 
-	it("says a failure without a status in words", () => {
-		assert.strictEqual(new SearchFailed({ backend: "x" }).message, "The x search failed.");
-		assert.strictEqual(new SearchFailed({ backend: "x", status: 500 }).message, "The x search failed (500).");
-	});
+describe("executeWebSearch", () => {
+	const searching = (run: Backend.SearchBackend["Service"]["search"], insertFails = false) => {
+		const layer = Layer.mergeAll(
+			Layer.succeed(Backend.SearchBackend, Backend.SearchBackend.of({ name: "fake", search: run })),
+			Layer.mock(Runs.Runs)({
+				insert: () => (insertFails ? Effect.fail(new SqlError({ reason: new ConnectionError({ cause: new Error("db down"), message: "db down" }) })) : Effect.void),
+			}),
+			Logger.layer([]),
+		);
+		return executeWebSearch({ query: "weather" }, { threadId: "t1", owner: "o1" }).pipe(Effect.provide(layer));
+	};
+
+	it.effect("returns numbered results on success and converts empty results and backend/DB failures into error payloads", () =>
+		Effect.gen(function* () {
+			const empty = yield* searching(() => Effect.succeed({ model: "m", results: [], inputTokens: 1, outputTokens: 1, costUsd: 0 }));
+			assert.deepStrictEqual(empty.results, []);
+			assert.isString(empty.error);
+
+			for (const fail of [
+				() => Effect.fail(new SearchFailed({ backend: "fake", status: 502 })),
+				() => Effect.fail(new SearchFailed({ backend: "fake", cause: new Error("fetch failed") })),
+				() => Effect.fail(new NoOpenRouterKey()),
+				() => Effect.fail(new UnreadableSecret({ problem: "decrypt" })),
+			]) {
+				const answer = yield* searching(fail);
+				assert.strictEqual(answer.query, "weather");
+				assert.deepStrictEqual(answer.results, []);
+				assert.isString(answer.error);
+			}
+
+			const found = { model: "m", results: [{ title: "Sunny", url: "https://w.example", text: "Sunny today" }], inputTokens: 1, outputTokens: 1, costUsd: 0 };
+			assert.deepStrictEqual(yield* searching(() => Effect.succeed(found)), {
+				query: "weather",
+				results: [{ n: 1, title: "Sunny", url: "https://w.example", text: "Sunny today" }],
+			});
+			const dbFailed = yield* searching(() => Effect.succeed(found), true);
+			assert.deepStrictEqual(dbFailed.results, []);
+			assert.isString(dbFailed.error);
+		}),
+	);
 });

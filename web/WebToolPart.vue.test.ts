@@ -6,12 +6,17 @@ import { describe, expect, it, vi } from "vitest";
 const aiStubs = await vi.hoisted(async () => {
 	const vue = await import("vue");
 	const slotted = (name: string, tag = "div") =>
-		vue.defineComponent({ name, setup: (_, { slots }) => () => vue.h(tag, { "data-stub": name }, slots.default?.()) });
+		vue.defineComponent({
+			name,
+			setup:
+				(_, { slots }) =>
+				() =>
+					vue.h(tag, { "data-stub": name }, slots.default?.()),
+		});
 	const ToolHeader = vue.defineComponent({
 		name: "ToolHeader",
 		props: { title: String, state: String, toolName: String, icon: String, streaming: Boolean, approved: Boolean, failed: Boolean },
-		setup: (props) => () =>
-			vue.h("div", { "data-stub": "tool-header", "data-icon": props.icon ?? "", "data-failed": String(Boolean(props.failed)) }, props.title ?? ""),
+		setup: (props) => () => vue.h("div", { "data-stub": "tool-header", "data-icon": props.icon ?? "", "data-failed": String(Boolean(props.failed)) }, props.title ?? ""),
 	});
 	const ToolOutput = vue.defineComponent({
 		name: "ToolOutput",
@@ -65,7 +70,6 @@ describe("WebToolPart", () => {
 			props: { part: makePart({ state: "input-streaming", output: undefined }), streaming: true },
 		});
 		expect(running.get("[data-stub='tool-header']").text()).toBe("Searching “vitest vue”");
-		expect(running.get("[data-stub='tool-header']").attributes("data-icon")).toBe("lucide-search");
 		expect(running.findAll("[data-stub='source']")).toHaveLength(0);
 
 		const stopped = mount(WebToolPart, {
@@ -115,7 +119,6 @@ describe("WebToolPart", () => {
 			},
 		});
 		expect(fetchSuccess.get("[data-stub='tool-header']").text()).toBe("Read example.com");
-		expect(fetchSuccess.get("[data-stub='tool-header']").attributes("data-icon")).toBe("lucide-globe");
 		expect(fetchSuccess.get("[data-stub='source']").text()).toBe("Example Docs");
 
 		const fetchRunning = mount(WebToolPart, {

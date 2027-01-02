@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./toasts", () => ({ toast: { error: mocks.toastError } }));
 vi.mock("./models", () => ({ modelName: mocks.modelName }));
 
+const { brandName } = await import("./brand");
 const { downloadThreadMarkdown, threadMarkdown } = await import("./export-markdown");
 
 const message = (role: UIMessage["role"], parts: unknown[], metadata?: unknown): UIMessage => ({ id: role, role, parts: parts as UIMessage["parts"], metadata });
@@ -27,20 +28,20 @@ describe("threadMarkdown", () => {
 				"# Trip",
 				"## You\n\nPlan a trip\n\n📎 map.png\n\n📎 Attached file",
 				"---",
-				"## Ponder (GPT)\n\nSure.",
+				`## ${brandName.value} (GPT)\n\nSure.`,
 				"---",
-				"## Ponder (unknown/model)\n\nAgain.",
+				`## ${brandName.value} (unknown/model)\n\nAgain.`,
 				"---",
-				"## Ponder\n\nAuto.",
+				`## ${brandName.value}\n\nAuto.`,
 				"---",
-				"## Ponder\n\nNone.\n",
+				`## ${brandName.value}\n\nNone.\n`,
 			].join("\n\n"),
 		);
 	});
 
 	it("names the model Auto picked", () => {
 		const markdown = threadMarkdown("Q", [message("assistant", [{ type: "text", text: "Hi." }], { model: "openrouter/auto", answeredBy: "openai/gpt" })]);
-		expect(markdown).toContain("## Ponder (GPT)");
+		expect(markdown).toContain(`## ${brandName.value} (GPT)`);
 	});
 
 	it("quotes citations, with the comment below", () => {
@@ -73,7 +74,7 @@ describe("threadMarkdown", () => {
 		expect(markdown).toBe(
 			[
 				"# Tools",
-				"## Ponder",
+				`## ${brandName.value}`,
 				"> Searched the web for “weather”",
 				"> Searched the web for “”",
 				"> Read https://out.put",
@@ -119,17 +120,26 @@ describe("downloadThreadMarkdown", () => {
 	});
 
 	it("names an untitled chat Chat", async () => {
-		vi.stubGlobal("fetch", vi.fn<typeof fetch>(() => Promise.resolve(Response.json(thread))));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn<typeof fetch>(() => Promise.resolve(Response.json(thread))),
+		);
 		await downloadThreadMarkdown("t1", "///");
 		expect(clicked[0]?.download).toBe("Chat.md");
 	});
 
 	it("says so when the chat cannot be exported", async () => {
 		for (const response of [new Response("", { status: 404 }), Response.json({ messages: "nope" }), Response.json([])]) {
-			vi.stubGlobal("fetch", vi.fn<typeof fetch>(() => Promise.resolve(response)));
+			vi.stubGlobal(
+				"fetch",
+				vi.fn<typeof fetch>(() => Promise.resolve(response)),
+			);
 			await downloadThreadMarkdown("t1", "x");
 		}
-		vi.stubGlobal("fetch", vi.fn<typeof fetch>(() => Promise.reject(new Error("offline"))));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn<typeof fetch>(() => Promise.reject(new Error("offline"))),
+		);
 		await downloadThreadMarkdown("t1", "x");
 		expect(mocks.toastError).toHaveBeenCalledTimes(4);
 		expect(mocks.toastError).toHaveBeenCalledWith("The chat could not be exported. Try again.");

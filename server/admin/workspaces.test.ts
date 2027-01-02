@@ -11,6 +11,7 @@ import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import { Hono } from "hono";
 import type { SignedInEnv } from "../auth.ts";
+import { MODELS } from "../models/Models.ts";
 import { parseJson } from "../test-json.ts";
 import type { DocumentLog, WorkspacesReport } from "../workspaces/admin.ts";
 import { base, USERS_TABLE, useTestSchema } from "../workspaces/test-env.ts";
@@ -205,8 +206,7 @@ describe.skipIf(!base)("workspaces and system spend on /admin", () => {
 	});
 
 	it("shows the System line per function id for the range, apart from replies, and leaves each person's credits as they were", async () => {
-		const people = async () =>
-			(await json<Overview>("admin", "/api/admin/overview?days=7")).people.map(({ id, credits, replies }) => ({ id, credits, replies }));
+		const people = async () => (await json<Overview>("admin", "/api/admin/overview?days=7")).people.map(({ id, credits, replies }) => ({ id, credits, replies }));
 		await runPromise(run(`chat-${tag}`, who.ana, "chat", 0.01));
 		const before = await people();
 		assert.deepInclude(before, { id: who.ana, credits: 10, replies: 1 });
@@ -224,7 +224,14 @@ describe.skipIf(!base)("workspaces and system spend on /admin", () => {
 
 		const overview = await json<Overview>("admin", "/api/admin/overview?days=7");
 		const cost = Object.fromEntries(overview.system.byFunction.map((line) => [line.functionId, line.usd]));
-		assert.deepStrictEqual(cost, { "thread-title": 0.0005, "reply-suggestions": 0, "memory-embed": 0.00002, "workspace-index": 0.005, "workspace-pdf": 0.004, "workspace-search": 0 });
+		assert.deepStrictEqual(cost, {
+			"thread-title": 0.0005,
+			"reply-suggestions": 0,
+			"memory-embed": 0.00002,
+			"workspace-index": 0.005,
+			"workspace-pdf": 0.004,
+			"workspace-search": 0,
+		});
 		assert.strictEqual(overview.system.usd, 0.00952);
 		assert.strictEqual(overview.system.calls, 5, "two index runs, a title, a page and a memory embedding: not the reply");
 		assert.deepStrictEqual(await people(), before);
@@ -235,15 +242,16 @@ describe.skipIf(!base)("workspaces and system spend on /admin", () => {
 	});
 
 	it("shows reply feedback counts and down share per model for the range, with no chat content", async () => {
+		const [modelA, modelB] = MODELS;
 		const tid = `fb-thread-${tag}`;
 		const secretText = `Top secret reply ${tag}`;
 		await runPromise(
 			Threads.Threads.use((threads) =>
 				threads.save(tid, who.ana, [
 					{ id: `u-${tag}`, role: "user", parts: [{ type: "text", text: "Question" }] },
-					{ id: `msg-r1-${tag}`, role: "assistant", parts: [{ type: "text", text: secretText }], metadata: { model: "anthropic/claude-haiku-5.5" } },
-					{ id: `msg-r2-${tag}`, role: "assistant", parts: [{ type: "text", text: secretText }], metadata: { model: "anthropic/claude-haiku-5.5" } },
-					{ id: `msg-r3-${tag}`, role: "assistant", parts: [{ type: "text", text: secretText }], metadata: { model: "openai/gpt-6-luna" } },
+					{ id: `msg-r1-${tag}`, role: "assistant", parts: [{ type: "text", text: secretText }], metadata: { model: modelA.id } },
+					{ id: `msg-r2-${tag}`, role: "assistant", parts: [{ type: "text", text: secretText }], metadata: { model: modelA.id } },
+					{ id: `msg-r3-${tag}`, role: "assistant", parts: [{ type: "text", text: secretText }], metadata: { model: modelB.id } },
 				]),
 			),
 		);
@@ -255,7 +263,7 @@ describe.skipIf(!base)("workspaces and system spend on /admin", () => {
 				yield* feedback.vote(tid, `msg-r3-${tag}`, who.ana, "down");
 			}),
 		);
-		// Push the GPT-5.4 vote outside the 7-day range (still inside 30 days).
+		// Push modelB's vote outside the 7-day range (still inside 30 days).
 		await database((sql) => sql`update reply_feedback set updated_at = now() - interval '10 days' where thread_id = ${tid} and message_id = ${`msg-r3-${tag}`}`);
 
 		const weekAnswer = await call("admin", "/api/admin/overview?days=7");
@@ -265,15 +273,15 @@ describe.skipIf(!base)("workspaces and system spend on /admin", () => {
 		assert.deepStrictEqual(week.feedback, {
 			up: 1,
 			down: 1,
-			byModel: [{ model: "Claude Haiku 5.5", up: 1, down: 1, downRate: 50 }],
+			byModel: [{ model: modelA.name, up: 1, down: 1, downRate: 50 }],
 		});
 
 		const month = await json<Overview>("admin", "/api/admin/overview?days=30");
 		assert.strictEqual(month.feedback.up, 1);
 		assert.strictEqual(month.feedback.down, 2);
 		assert.deepStrictEqual(month.feedback.byModel, [
-			{ model: "Claude Haiku 5.5", up: 1, down: 1, downRate: 50 },
-			{ model: "GPT-6 Luna", up: 0, down: 1, downRate: 100 },
+			{ model: modelA.name, up: 1, down: 1, downRate: 50 },
+			{ model: modelB.name, up: 0, down: 1, downRate: 100 },
 		]);
 	});
 

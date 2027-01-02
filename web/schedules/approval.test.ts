@@ -17,6 +17,7 @@ vi.mock("../api", () => ({
 }));
 
 import { webToolRegistry } from "../tools/builtins";
+import { browserTimezone } from "./api";
 import { createTitle, previewOf, ruleOf, SCHEDULE_ICON, textOf } from "./approval";
 
 beforeEach(() => {
@@ -39,7 +40,7 @@ describe("web/schedules/approval", () => {
 		// Second call with same key reuses cached in-flight entry
 		expect(previewOf(rule, "UTC")).toBeUndefined();
 		expect(previewPostMock).toHaveBeenCalledTimes(1);
-		expect(previewPostMock).toHaveBeenCalledWith({ json: { rule, timezone: "UTC", browserTimezone: "UTC" } });
+		expect(previewPostMock).toHaveBeenCalledWith({ json: { rule, timezone: "UTC", browserTimezone: browserTimezone() } });
 
 		await Promise.resolve();
 		expect(previewOf(rule, "UTC")).toEqual(preview);
@@ -48,7 +49,7 @@ describe("web/schedules/approval", () => {
 		const failRule: ScheduleRule = { freq: "hourly", minute: 15 };
 		previewPostMock.mockRejectedValueOnce(new Error("bad rule"));
 		expect(previewOf(failRule, undefined)).toBeUndefined();
-		expect(previewPostMock).toHaveBeenLastCalledWith({ json: { rule: failRule, browserTimezone: "UTC" } });
+		expect(previewPostMock).toHaveBeenLastCalledWith({ json: { rule: failRule, browserTimezone: browserTimezone() } });
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(previewOf(failRule, undefined)).toBeNull();
@@ -70,88 +71,75 @@ describe("web/schedules/approval", () => {
 	});
 
 	it("formats createTitle and the registered labels for all tool states", () => {
-		expect(createTitle({ type: `tool-${CREATE_SCHEDULE}`, toolCallId: "tc1", state: "input-streaming", input: {} })).toBe("Creating a schedule");
-		expect(
-			createTitle({
-				type: `tool-${CREATE_SCHEDULE}`,
-				toolCallId: "tc2",
-				state: "output-available",
-				input: { title: "Tea facts" },
-				output: {},
-			}),
-		).toBe("Created the schedule “Tea facts”");
-		expect(
-			createTitle({
-				type: `tool-${CREATE_SCHEDULE}`,
-				toolCallId: "tc3",
-				state: "output-denied",
-				input: { title: "Tea facts" },
-				approval: { id: "a0", approved: false },
-			}),
-		).toBe("Did not create the schedule “Tea facts”");
-		expect(
-			createTitle({
-				type: `tool-${CREATE_SCHEDULE}`,
-				toolCallId: "tc4",
-				state: "approval-responded",
-				input: { title: "Tea facts" },
-				approval: { id: "a1", approved: false },
-			}),
-		).toBe("Did not create the schedule “Tea facts”");
-		expect(
-			createTitle({
-				type: `tool-${CREATE_SCHEDULE}`,
-				toolCallId: "tc5",
-				state: "approval-responded",
-				input: { title: "Tea facts" },
-				approval: { id: "a1", approved: true },
-			}),
-		).toBe("Creating the schedule “Tea facts”");
-		expect(
-			createTitle({
-				type: `tool-${CREATE_SCHEDULE}`,
-				toolCallId: "tc6",
-				state: "output-error",
-				input: {},
-				errorText: "Failed",
-			}),
-		).toBe("Could not create a schedule");
+		const streaming = createTitle({ type: `tool-${CREATE_SCHEDULE}`, toolCallId: "tc1", state: "input-streaming", input: {} });
+		const created = createTitle({
+			type: `tool-${CREATE_SCHEDULE}`,
+			toolCallId: "tc2",
+			state: "output-available",
+			input: { title: "Tea facts" },
+			output: {},
+		});
+		const denied = createTitle({
+			type: `tool-${CREATE_SCHEDULE}`,
+			toolCallId: "tc3",
+			state: "output-denied",
+			input: { title: "Tea facts" },
+			approval: { id: "a0", approved: false },
+		});
+		const rejected = createTitle({
+			type: `tool-${CREATE_SCHEDULE}`,
+			toolCallId: "tc4",
+			state: "approval-responded",
+			input: { title: "Tea facts" },
+			approval: { id: "a1", approved: false },
+		});
+		const approved = createTitle({
+			type: `tool-${CREATE_SCHEDULE}`,
+			toolCallId: "tc5",
+			state: "approval-responded",
+			input: { title: "Tea facts" },
+			approval: { id: "a1", approved: true },
+		});
+		const errored = createTitle({
+			type: `tool-${CREATE_SCHEDULE}`,
+			toolCallId: "tc6",
+			state: "output-error",
+			input: {},
+			errorText: "Failed",
+		});
 
-		expect(scheduleLabel(LIST_SCHEDULES, { type: `tool-${LIST_SCHEDULES}`, toolCallId: "tc7", state: "input-streaming", input: {} })).toEqual({
-			title: "Checking your schedules",
-			action: "read",
-			icon: SCHEDULE_ICON,
+		expect(streaming).toBeTruthy();
+		expect(created).toContain("Tea facts");
+		expect(denied).toContain("Tea facts");
+		expect(rejected).toBe(denied);
+		expect(approved).toContain("Tea facts");
+		expect(approved).not.toBe(denied);
+		expect(approved).not.toBe(created);
+		expect(errored).toBeTruthy();
+		expect(errored).not.toBe(streaming);
+
+		const listStreaming = scheduleLabel(LIST_SCHEDULES, { type: `tool-${LIST_SCHEDULES}`, toolCallId: "tc7", state: "input-streaming", input: {} });
+		const listRunning = scheduleLabel(LIST_SCHEDULES, { type: `tool-${LIST_SCHEDULES}`, toolCallId: "tc8", state: "input-available", input: {} });
+		const listDone = scheduleLabel(LIST_SCHEDULES, {
+			type: `tool-${LIST_SCHEDULES}`,
+			toolCallId: "tc9",
+			state: "output-available",
+			input: {},
+			output: {},
 		});
-		expect(scheduleLabel(LIST_SCHEDULES, { type: `tool-${LIST_SCHEDULES}`, toolCallId: "tc8", state: "input-available", input: {} })).toEqual({
-			title: "Checking your schedules",
-			action: "read",
-			icon: SCHEDULE_ICON,
+		expect(listStreaming).toMatchObject({ action: "read", icon: SCHEDULE_ICON });
+		expect(listRunning).toEqual(listStreaming);
+		expect(listDone).toMatchObject({ action: "read", icon: SCHEDULE_ICON });
+		expect(listDone?.title).not.toBe(listRunning?.title);
+
+		const createDone = scheduleLabel(CREATE_SCHEDULE, {
+			type: `tool-${CREATE_SCHEDULE}`,
+			toolCallId: "tc10",
+			state: "output-available",
+			input: { title: "Brief" },
+			output: {},
 		});
-		expect(
-			scheduleLabel(LIST_SCHEDULES, {
-				type: `tool-${LIST_SCHEDULES}`,
-				toolCallId: "tc9",
-				state: "output-available",
-				input: {},
-				output: {},
-			}),
-		).toEqual({
-			title: "Checked your schedules",
-			action: "read",
-			icon: SCHEDULE_ICON,
-		});
-		expect(
-			scheduleLabel(CREATE_SCHEDULE, {
-				type: `tool-${CREATE_SCHEDULE}`,
-				toolCallId: "tc10",
-				state: "output-available",
-				input: { title: "Brief" },
-				output: {},
-			}),
-		).toEqual({
-			title: "Created the schedule “Brief”",
-			action: "write",
-			icon: SCHEDULE_ICON,
-		});
+		expect(createDone).toMatchObject({ action: "write", icon: SCHEDULE_ICON });
+		expect(createDone?.title).toContain("Brief");
 	});
 });

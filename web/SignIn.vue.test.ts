@@ -76,6 +76,7 @@ vi.mock("./sign-in-providers", async () => {
 });
 
 import SignIn from "./SignIn.vue";
+import { appName } from "./brand";
 import { signInWith } from "./sign-in-providers";
 
 function setUrl(path: string) {
@@ -100,19 +101,20 @@ describe("SignIn", () => {
 	it("shows URL link errors once and cleans the URL", () => {
 		setUrl("/?error=NOT_INVITED&error_description=nope");
 		const known = mount(SignIn);
-		expect(known.text()).toContain("This email is not invited to Ponder Chat.");
+		expect(known.get("[role='alert']").text()).toContain(appName.value);
 		expect(location.search).toBe("");
 		known.unmount();
 
 		setUrl("/?sign-in=failed&with=microsoft");
 		const msFail = mount(SignIn);
-		expect(msFail.text()).toContain("The Microsoft sign-in did not finish.");
+		expect(msFail.get("[role='alert']").text()).toContain("Microsoft");
 		expect(location.search).toBe("");
 		msFail.unmount();
 
 		setUrl("/?sign-in=failed");
 		const linkFail = mount(SignIn);
-		expect(linkFail.text()).toContain("That link has expired or was already used.");
+		expect(linkFail.get("[role='alert']").text()).toBeTruthy();
+		expect(linkFail.get("[role='alert']").text()).not.toContain("Microsoft");
 		linkFail.unmount();
 	});
 

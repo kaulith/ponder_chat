@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { cadenceText, zonedRunText, type ScheduleRule } from "../../shared/schedules.ts";
+import { DEFAULT_TIMEZONE } from "../settings/Settings.ts";
 import { base, USERS_TABLE, useTestSchema } from "../workspaces/test-env.ts";
 import { builtinTools } from "../tools/test-builtins.ts";
 import * as ToolRegistry from "../tools/ToolRegistry.ts";
@@ -262,10 +263,10 @@ describe.skipIf(!base)("the schedule tools' steps", () => {
 
 	it("uses the zone the model gave, and the app's for a person with none saved", async () => {
 		assert.strictEqual((await create(who.ana, digest({ timezone: "Europe/London" }))).timezone, "Europe/London");
-		assert.strictEqual((await create(who.bob, digest())).timezone, "Asia/Kolkata");
+		assert.strictEqual((await create(who.bob, digest())).timezone, DEFAULT_TIMEZONE);
 		assert.deepStrictEqual(
 			await runPromise(Steps.schedulePreview(who.bob, { rule: { freq: "hourly", minute: 0 } })).then((preview) => [preview.timezone, preview.timezoneSource]),
-			["Asia/Kolkata", "fallback"],
+			[DEFAULT_TIMEZONE, "fallback"],
 		);
 		assert.deepStrictEqual(
 			await runPromise(Steps.schedulePreview(who.ana, { rule: { freq: "hourly", minute: 0 } })).then((preview) => [preview.timezone, preview.timezoneSource]),

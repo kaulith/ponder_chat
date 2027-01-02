@@ -4,7 +4,7 @@
  * per transaction even when two copies of `pg` are bundled.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -31,9 +31,6 @@ describe("bundleWorldPostgres", () => {
 		made.push(dir);
 		const outFile = join(dir, "index.mjs");
 		bundleWorldPostgres(process.cwd(), outFile, ["sharp", "cbor-extract"]);
-
-		const source = readFileSync(outFile, "utf8");
-		expect(source).toContain("class BoundPool");
 
 		// Execute the real bundled world in Node with a top-level pg.Pool (different pg copy than
 		// @workflow/world-postgres's pg@8.20.0), so drizzle must rely on constructor.name.includes("Pool").

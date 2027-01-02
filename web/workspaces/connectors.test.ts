@@ -258,21 +258,35 @@ describe("web/workspaces/connectors", () => {
 		// workspaceConnectorAdapter binds every action to the given workspace id.
 		const adapter = workspaceConnectorAdapter("w-1");
 		expect(adapter.copy).toBe(WORKSPACE_CONNECTOR_COPY);
+
 		apiMocks.add.mockResolvedValueOnce({ connector: item });
 		await adapter.add({ name: "Linear", url: item.url, transport: "http", auth: "oauth" });
+		expect(apiMocks.add).toHaveBeenLastCalledWith(expect.objectContaining({ param: { id: "w-1" } }));
+
 		apiMocks.update.mockResolvedValueOnce({ connector: item });
 		await adapter.update("wc-1", { name: "Linear" });
+		expect(apiMocks.update).toHaveBeenLastCalledWith(expect.objectContaining({ param: { id: "w-1", connectorId: "wc-1" } }));
+
 		apiMocks.authenticate.mockResolvedValueOnce({ connector: item });
 		await adapter.authenticateHeaders("wc-1", [{ name: "X-API-Key", value: "k" }]);
+		expect(apiMocks.authenticate).toHaveBeenLastCalledWith(expect.objectContaining({ param: { id: "w-1", connectorId: "wc-1" } }));
+
 		apiMocks.refresh.mockResolvedValueOnce({ connector: item });
 		await adapter.refresh("wc-1");
+		expect(apiMocks.refresh).toHaveBeenLastCalledWith(expect.objectContaining({ param: { id: "w-1", connectorId: "wc-1" } }));
+
 		apiMocks.changeConnection.mockResolvedValueOnce({ connector: item });
 		await adapter.changeSettings("wc-1", { enabled: false });
+		expect(apiMocks.changeConnection).toHaveBeenLastCalledWith(expect.objectContaining({ param: { id: "w-1", connectorId: "wc-1" } }));
+
 		runSharedOAuthMock.mockResolvedValueOnce(true);
-		await adapter.authenticateOAuth(item, { onUpdated });
+		await expect(adapter.authenticateOAuth(item, { onUpdated })).resolves.toBe(true);
+		expect(runSharedOAuthMock.mock.lastCall?.[0].key).toContain("w-1");
+
 		dialogMocks.confirm.mockImplementationOnce((args) => args.onCancel?.());
-		await adapter.confirmDisconnect(item);
+		await expect(adapter.confirmDisconnect(item)).resolves.toBeNull();
+
 		dialogMocks.danger.mockImplementationOnce((args) => args.onCancel?.());
-		await adapter.confirmRemove(item);
+		await expect(adapter.confirmRemove(item)).resolves.toBe(false);
 	});
 });

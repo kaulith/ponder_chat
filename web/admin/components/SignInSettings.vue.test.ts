@@ -104,6 +104,7 @@ const toggle = (wrapper: Wrapper, title: string) => row(wrapper, title).get('[ro
 const dialog = (wrapper: Wrapper) => wrapper.get("[data-dialog]");
 
 afterEach(() => {
+	mocks.next.value = null;
 	vi.resetAllMocks();
 });
 

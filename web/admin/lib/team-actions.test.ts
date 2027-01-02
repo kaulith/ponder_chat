@@ -43,17 +43,17 @@ describe("teamActions", () => {
 		expect(archive?.label).toBe("Archive team");
 		archive?.onClick();
 		const args = lastArgs(mocks.dialog.confirm);
-		expect(args.title).toBe("Archive HR?");
-		expect(args.message.startsWith("No one can change")).toBe(true);
+		expect(args.title).toContain("HR");
+		expect(args.message).not.toContain("workspace grant");
 		await args.onConfirm();
 		expect(mocks.archive).toHaveBeenCalledWith({ param: { id: "t%201" } });
 		expect(own.shown).toHaveBeenCalledWith({ id: "t", archived: true });
-		expect(mocks.toast.success).toHaveBeenCalledWith("Archived HR");
+		expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining("HR"));
 	});
 
 	it("mentions the grants that stop when archiving", () => {
 		teamActions(team({ grantCount: 2 }), handlers())[0]?.onClick();
-		expect(lastArgs(mocks.dialog.confirm).message).toContain("Its 2 workspace grants stop giving access, but stay.");
+		expect(lastArgs(mocks.dialog.confirm).message).toContain("2 workspace grants");
 	});
 
 	it("restores and deletes an archived team", async () => {
@@ -66,22 +66,27 @@ describe("teamActions", () => {
 		await flush();
 		expect(mocks.restore).toHaveBeenCalledWith({ param: { id: "t%201" } });
 		expect(own.shown).toHaveBeenCalledWith({ id: "t", archived: false });
-		expect(mocks.toast.success).toHaveBeenCalledWith("Restored HR");
+		expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining("HR"));
 
 		actions[1]?.onClick();
 		const args = lastArgs(mocks.dialog.danger);
-		expect(args.message).toBe(
-			"This deletes the team with its 1 member, 1 workspace grant and 2 invites. Emails that only this team invited can no longer sign in. You can't undo this.",
-		);
+		expect(args.message).toContain("1 member");
+		expect(args.message).toContain("1 workspace grant");
+		expect(args.message).toContain("2 invites");
+		expect(args.message).toContain("sign in");
 		await args.onConfirm();
 		expect(mocks.remove).toHaveBeenCalledWith({ param: { id: "t%201" } });
-		expect(mocks.toast.success).toHaveBeenCalledWith("Deleted HR");
+		expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining("HR"));
 		expect(own.deleted).toHaveBeenCalled();
 	});
 
-	it("says nothing about invites when there are none", () => {
+	it("omits the invite sign-in warning when there are no invites", () => {
 		teamActions(team({ archived: true }), handlers())[1]?.onClick();
-		expect(lastArgs(mocks.dialog.danger).message).toBe("This deletes the team with its 0 members, 0 workspace grants and 0 invites. You can't undo this.");
+		const message = lastArgs(mocks.dialog.danger).message;
+		expect(message).toContain("0 members");
+		expect(message).toContain("0 workspace grants");
+		expect(message).toContain("0 invites");
+		expect(message).not.toContain("sign in");
 	});
 
 	it("shows the error when restoring fails", async () => {

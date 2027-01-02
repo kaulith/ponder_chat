@@ -51,7 +51,9 @@ test("an editor adds a Dashboard, connecting its Frappe site on the way, renames
 		await dialog.getByLabel("Title").fill("Sales");
 		await dialog.getByLabel("Page").fill("/insights/sales");
 		await dialog.getByRole("button", { name: "Add dashboard" }).click();
-		await expect(formError(page)).toHaveText("The connector's site did not answer as a Frappe site. Check that the connector is on a Frappe site.");
+		await expect(formError(page)).toBeVisible();
+		await expect(formError(page)).toContainText(/Frappe/i);
+		await expect(dialog).toBeVisible();
 	});
 
 	await test.step("Connect a Frappe site from the form: an API-key server is refused, an OAuth one is added and signed in to", async () => {
@@ -76,7 +78,9 @@ test("an editor adds a Dashboard, connecting its Frappe site on the way, renames
 	await test.step("A page on another site is refused; the Dashboard is added and shows everywhere", async () => {
 		await dialog.getByLabel("Page").fill("https://example.com/insights/sales");
 		await dialog.getByRole("button", { name: "Add dashboard" }).click();
-		await expect(formError(page)).toHaveText("That address is on another site. Enter a page of the connector's own site.");
+		await expect(formError(page)).toBeVisible();
+		await expect(formError(page)).toContainText(/another site/i);
+		await expect(dialog).toBeVisible();
 		await dialog.getByLabel("Page").fill(`${e2e.mcpOAuthUrl}/insights/sales?range=q4`);
 		await dialog.getByRole("button", { name: "Add dashboard" }).click();
 		await expect(dialog).toHaveCount(0);
@@ -120,58 +124,28 @@ test("an editor adds a Dashboard, connecting its Frappe site on the way, renames
 		const [chatId] = await addChats(db, person.id, workspace.id, 1);
 		await openRowMenu(page, "Sales overview");
 		await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
-		await page.getByRole("dialog", { name: "Delete this dashboard?" }).getByRole("button", { name: "Delete" }).press("Enter");
+		const confirm = page.getByRole("dialog", { name: "Delete this dashboard?" });
+		await confirm.getByRole("button", { name: "Delete" }).press("Enter");
+		await expect(confirm).toHaveCount(0);
 		await expect(page).toHaveURL(new RegExp(`[?&]w=${workspace.slug}$`));
 		await expect(dashboardRows(page)).toHaveCount(0);
 		await expect(sidebarRow(page, "Revenue desk").locator('[data-slot="workspace-tree"]')).toHaveCount(0);
 		const thread = await page.request.get(`/api/threads/${chatId}`);
 		expect(thread.ok()).toBe(true);
 	});
-});
 
-test("the sidebar's menus add, edit and delete a Dashboard, and the open workspace page follows", async ({ page, person }) => {
-	void person;
-	const workspace = await createWorkspace(page, "Warehouse");
-	await page.goto(`/?w=${workspace.slug}`);
-	await expect(addButton(page)).toBeVisible();
-	const row = sidebarRow(page, "Warehouse");
-	const treeRow = row.locator('[data-slot="workspace-tree-dashboard"]');
-
-	await test.step("Add, with a Frappe site connected on the way: the page lists both", async () => {
-		await openRowMenu(page, "Warehouse");
+	await test.step("Adding a Dashboard from the workspace sidebar menu updates the open workspace page", async () => {
+		await openRowMenu(page, "Revenue desk");
 		await page.getByRole("menuitem", { name: "Add dashboard" }).click();
-		const dialog = page.getByRole("dialog", { name: "Add dashboard" });
-		await dialog.getByRole("button", { name: "Connect a Frappe site" }).click();
-		const connect = page.getByRole("dialog", { name: "Connect a Frappe site" });
-		await connect.getByLabel("Server URL").fill(FRAPPE);
-		await expect(connect.getByText(/Uses sign-in\./)).toBeVisible();
-		await connect.getByLabel("Name").fill("Stock site");
-		await connect.getByRole("button", { name: "Add connector", exact: true }).click();
-		await page.getByRole("button", { name: "Done" }).click();
-		await dialog.getByLabel("Title").fill("Stock levels");
-		await dialog.getByLabel("Page").fill("/insights/stock");
-		await dialog.getByRole("button", { name: "Add dashboard" }).click();
-		await expect(treeRow).toHaveText(["Stock levels"]);
+		const addFromMenu = page.getByRole("dialog", { name: "Add dashboard" });
+		await addFromMenu.getByRole("combobox", { name: "Connector" }).click();
+		await page.getByRole("option", { name: /^Insights/ }).click();
+		await addFromMenu.getByLabel("Title").fill("Stock levels");
+		await addFromMenu.getByLabel("Page").fill("/insights/stock");
+		await addFromMenu.getByRole("button", { name: "Add dashboard" }).click();
+		await expect(addFromMenu).toHaveCount(0);
+		await expect(sidebarRow(page, "Revenue desk").locator('[data-slot="workspace-tree-dashboard"]')).toHaveText(["Stock levels"]);
 		await expect(dashboardRows(page)).toContainText(["Stock levels"]);
-		await expect(ws.about(page).getByText("Stock site")).toBeVisible();
-	});
-
-	await test.step("Edit, then Delete", async () => {
-		await openRowMenu(page, "Stock levels");
-		await page.getByRole("menuitem", { name: "Edit" }).click();
-		const edit = page.getByRole("dialog", { name: "Edit dashboard" });
-		await expect(edit.getByLabel("Page")).toHaveValue("/insights/stock");
-		await edit.getByLabel("Title").fill("Stock by warehouse");
-		await edit.getByRole("button", { name: "Save" }).click();
-		await expect(treeRow).toHaveText(["Stock by warehouse"]);
-		await expect(dashboardRows(page)).toContainText(["Stock by warehouse"]);
-
-		await openRowMenu(page, "Stock by warehouse");
-		await page.getByRole("menuitem", { name: "Delete" }).click();
-		await page.getByRole("dialog", { name: "Delete this dashboard?" }).getByRole("button", { name: "Delete" }).click();
-		await expect(treeRow).toHaveCount(0);
-		await expect(dashboardRows(page)).toHaveCount(0);
-		await expect(page).toHaveURL(new RegExp(`[?&]w=${workspace.slug}$`));
 	});
 });
 

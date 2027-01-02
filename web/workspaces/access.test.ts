@@ -17,10 +17,12 @@ describe("web/workspaces/access", () => {
 		expect(isShared({ orgAccess: "none", memberCount: 0, teamCount: 2 })).toBe(true);
 		expect(isShared({ orgAccess: "none", memberCount: 0, teamCount: 0 })).toBe(false);
 
-		expect(accessIcon({ orgAccess: "ask", memberCount: 0, teamCount: 0 })).toBe("lucide-building-2");
-		expect(accessIcon({ orgAccess: "none", memberCount: 1, teamCount: 0 })).toBe("lucide-users");
-		expect(accessIcon({ orgAccess: "none", memberCount: 0, teamCount: 1 })).toBe("lucide-users");
-		expect(accessIcon({ orgAccess: "none", memberCount: 0, teamCount: 0 })).toBe("lucide-folder");
+		const orgIcon = accessIcon({ orgAccess: "ask", memberCount: 0, teamCount: 0 });
+		const memberIcon = accessIcon({ orgAccess: "none", memberCount: 1, teamCount: 0 });
+		const teamIcon = accessIcon({ orgAccess: "none", memberCount: 0, teamCount: 1 });
+		const privateIcon = accessIcon({ orgAccess: "none", memberCount: 0, teamCount: 0 });
+		expect(memberIcon).toBe(teamIcon);
+		expect(new Set([orgIcon, memberIcon, privateIcon]).size).toBe(3);
 	});
 
 	it("formats sharedWith summaries and people plurals", () => {

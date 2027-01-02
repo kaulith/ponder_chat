@@ -100,6 +100,7 @@ describe("afterLoad", () => {
 
 	it("waits for load, and falls back to a timer without requestIdleCallback", () => {
 		vi.useFakeTimers();
+		const origIdle = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
 		try {
 			Reflect.deleteProperty(window, "requestIdleCallback");
 			vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
@@ -112,6 +113,7 @@ describe("afterLoad", () => {
 			vi.advanceTimersByTime(1);
 			expect(task).toHaveBeenCalledTimes(1);
 		} finally {
+			if (origIdle) Object.defineProperty(window, "requestIdleCallback", origIdle);
 			vi.useRealTimers();
 		}
 	});

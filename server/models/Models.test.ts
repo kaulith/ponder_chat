@@ -29,8 +29,7 @@ const withZdr = (endpoints: { model_id: string; context_length?: number }[] | nu
 	);
 };
 
-const HAIKU = "anthropic/claude-haiku-5.5";
-const GLM = "z-ai/glm-5.3";
+const [FIRST, SECOND, THIRD] = Models.MODELS;
 
 describe("Models", () => {
 	it.effect("offers Auto and the models with a private endpoint, Auto first by default", () =>
@@ -39,22 +38,22 @@ describe("Models", () => {
 			const { models: offered, defaultModel } = yield* models.available;
 			assert.deepStrictEqual(
 				offered.map((model) => model.id),
-				[AUTO_MODEL_ID, HAIKU, GLM],
+				[AUTO_MODEL_ID, FIRST.id, SECOND.id],
 			);
 			assert.strictEqual(defaultModel, AUTO_MODEL_ID);
-			assert.strictEqual((yield* models.pick(GLM)).id, GLM);
+			assert.strictEqual((yield* models.pick(SECOND.id)).id, SECOND.id);
 			// Not on the list, or without a private endpoint: the default.
-			assert.strictEqual((yield* models.pick("openai/gpt-6-luna")).id, AUTO_MODEL_ID);
+			assert.strictEqual((yield* models.pick(THIRD.id)).id, AUTO_MODEL_ID);
 			assert.strictEqual((yield* models.pick(42)).id, AUTO_MODEL_ID);
-		}).pipe(Effect.provide(withZdr([{ model_id: HAIKU }, { model_id: GLM }, { model_id: "someone/else" }]))),
+		}).pipe(Effect.provide(withZdr([{ model_id: FIRST.id }, { model_id: SECOND.id }, { model_id: "someone/else" }]))),
 	);
 
 	it.effect("starts a chat on CHAT_DEFAULT_MODEL when it can be picked", () =>
 		Effect.gen(function* () {
 			const models = yield* Models.Models;
-			assert.strictEqual((yield* models.available).defaultModel, GLM);
-			assert.strictEqual((yield* models.pick(undefined)).id, GLM);
-		}).pipe(Effect.provide(withZdr([{ model_id: HAIKU }, { model_id: GLM }], { CHAT_DEFAULT_MODEL: GLM }))),
+			assert.strictEqual((yield* models.available).defaultModel, SECOND.id);
+			assert.strictEqual((yield* models.pick(undefined)).id, SECOND.id);
+		}).pipe(Effect.provide(withZdr([{ model_id: FIRST.id }, { model_id: SECOND.id }], { CHAT_DEFAULT_MODEL: SECOND.id }))),
 	);
 
 	it.effect("offers nothing when no model has a private endpoint, and the whole list when the list can't be read", () =>
@@ -71,19 +70,26 @@ describe("AutoRouter", () => {
 	it.effect("names the model that answered, with or without the date OpenRouter adds", () =>
 		Effect.gen(function* () {
 			const router = yield* AutoRouter.AutoRouter;
-			assert.deepStrictEqual(yield* router.answeringModel(`${HAIKU}-20261001`), Option.some(HAIKU));
-			assert.deepStrictEqual(yield* router.answeringModel(`${GLM}-2026-10-01`), Option.some(GLM));
-			assert.deepStrictEqual(yield* router.answeringModel(GLM), Option.some(GLM));
-			assert.deepStrictEqual(yield* router.answeringModel("openai/gpt-6-luna"), Option.none());
+			assert.deepStrictEqual(yield* router.answeringModel(`${FIRST.id}-20261001`), Option.some(FIRST.id));
+			assert.deepStrictEqual(yield* router.answeringModel(`${SECOND.id}-2026-10-01`), Option.some(SECOND.id));
+			assert.deepStrictEqual(yield* router.answeringModel(SECOND.id), Option.some(SECOND.id));
+			assert.deepStrictEqual(yield* router.answeringModel(THIRD.id), Option.none());
 			assert.deepStrictEqual(yield* router.answeringModel(undefined), Option.none());
-		}).pipe(Effect.provide(withZdr([{ model_id: HAIKU }, { model_id: GLM }]))),
+		}).pipe(Effect.provide(withZdr([{ model_id: FIRST.id }, { model_id: SECOND.id }]))),
 	);
 
 	it.effect("gives Auto the smallest window of the models it may pick", () =>
 		Effect.gen(function* () {
 			const router = yield* AutoRouter.AutoRouter;
-			assert.deepStrictEqual(yield* router.modelWindow(HAIKU), Option.some(200_000));
+			assert.deepStrictEqual(yield* router.modelWindow(FIRST.id), Option.some(200_000));
 			assert.deepStrictEqual(yield* router.modelWindow(AUTO_MODEL_ID), Option.some(128_000));
-		}).pipe(Effect.provide(withZdr([{ model_id: HAIKU, context_length: 200_000 }, { model_id: GLM, context_length: 128_000 }]))),
+		}).pipe(
+			Effect.provide(
+				withZdr([
+					{ model_id: FIRST.id, context_length: 200_000 },
+					{ model_id: SECOND.id, context_length: 128_000 },
+				]),
+			),
+		),
 	);
 });

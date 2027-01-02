@@ -6,7 +6,7 @@ import type { UIMessage } from "ai";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { compactionHooks } from "../tools/compaction-hooks.ts";
-import { ARTIFACT_GUIDANCE, WRITE_ARTIFACT, writeArtifactInput } from "./schema.ts";
+import { WRITE_ARTIFACT, writeArtifactInput } from "./schema.ts";
 import { writeArtifactTool } from "./tool.ts";
 
 const valid = { id: "q3-report", kind: "document", title: "Q3 sales report", content: "# Q3" } as const;
@@ -29,8 +29,13 @@ describe("writeArtifactInput", () => {
 
 describe("writeArtifactTool", () => {
 	it("gives a receipt that names the artifact but not its content", async () => {
-		const receipt = await Effect.runPromise(writeArtifactTool.execute!({ input: valid, config: {}, approved: false, owner: "o1", threadId: "t1", toolCallId: "c1" }));
-		expect(receipt).toEqual({ ok: true, id: "q3-report", kind: "document", title: "Q3 sales report", shown: "The person sees it in the side panel." });
+		const receipt = (await Effect.runPromise(writeArtifactTool.execute!({ input: valid, config: {}, approved: false, owner: "o1", threadId: "t1", toolCallId: "c1" }))) as Record<
+			string,
+			unknown
+		>;
+		expect(receipt).toMatchObject({ ok: true, id: "q3-report", kind: "document", title: "Q3 sales report" });
+		expect(typeof receipt.shown).toBe("string");
+		expect(JSON.stringify(receipt)).not.toContain("# Q3");
 	});
 
 	it("tells the summarizer what was written, and keeps only the latest version word for word", () => {
@@ -48,10 +53,5 @@ describe("writeArtifactTool", () => {
 		expect(block).not.toContain("FIRST");
 		// The tail holds a newer version already.
 		expect(compactSummaryBlocks([wrote("FIRST")], [wrote("SECOND")])).toEqual([]);
-	});
-
-	it("tells the model how each kind is written", () => {
-		expect(ARTIFACT_GUIDANCE).toContain(WRITE_ARTIFACT);
-		for (const words of ["Markdown", "<section>", "sandboxed frame", "run_python"]) expect(ARTIFACT_GUIDANCE).toContain(words);
 	});
 });

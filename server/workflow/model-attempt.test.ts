@@ -9,7 +9,7 @@ import type { LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
-import { APICallError } from "ai";
+import { APICallError, simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -18,7 +18,9 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 import { FatalError, RetryableError } from "workflow";
 import * as CompactionStore from "../compaction/store.ts";
@@ -155,7 +157,7 @@ describe("a model call's stall timeout", () => {
 			yield* TestClock.adjust(Duration.millis(1));
 			const error = yield* Fiber.join(attempt);
 			assert.instanceOf(error, ModelAttempt.ModelCallRetry);
-			assert.strictEqual(error.message, "The model sent nothing for 600 seconds.");
+			assert.include(error.message, String(FIRST_CHUNK_MS / 1000));
 			assert.isTrue(options.abortSignal?.aborted, "the request was not aborted");
 			// Only the reset: streamText's own start parts are not the model's output.
 			assert.deepStrictEqual(written, [{ type: "reset-step" }]);
@@ -177,7 +179,7 @@ describe("a model call's stall timeout", () => {
 			yield* TestClock.adjust(Duration.millis(1));
 			const error = yield* Fiber.join(attempt);
 			assert.instanceOf(error, ModelAttempt.ModelCallRetry);
-			assert.strictEqual(error.message, "The model sent nothing for 1800 seconds.");
+			assert.include(error.message, String(RESEARCH_FIRST_CHUNK_MS / 1000));
 		}),
 	);
 
@@ -200,7 +202,7 @@ describe("a model call's stall timeout", () => {
 			yield* TestClock.adjust(Duration.millis(1));
 			const error = yield* Fiber.join(attempt);
 			assert.instanceOf(error, ModelAttempt.ModelCallRetry);
-			assert.strictEqual(error.message, "The model's stream stopped for 120 seconds.");
+			assert.include(error.message, String(NEXT_CHUNK_MS / 1000));
 			assert.deepStrictEqual(
 				written.map((part) => part.type),
 				["reset-step", "text-start", "text-delta"],
@@ -227,7 +229,7 @@ describe("a model call's stall timeout", () => {
 			yield* TestClock.adjust(Duration.millis(NEXT_CHUNK_MS));
 			const error = yield* Fiber.join(attempt);
 			assert.instanceOf(error, ModelAttempt.ModelCallRetry);
-			assert.strictEqual(error.message, "The model's stream stopped for 120 seconds.");
+			assert.include(error.message, String(NEXT_CHUNK_MS / 1000));
 			assert.isTrue(options.abortSignal?.aborted, "the request was not aborted");
 		}),
 	);
@@ -309,7 +311,59 @@ describe.skipIf(!url)("a last attempt's stall", () => {
 			yield* TestClock.adjust(Duration.millis(FIRST_CHUNK_MS));
 			const error = yield* Fiber.join(attempt);
 			assert.instanceOf(error, ModelAttempt.ModelCallFatal);
-			assert.strictEqual(error.message, "The model sent nothing for 600 seconds.");
+			assert.include(error.message, String(FIRST_CHUNK_MS / 1000));
+		}),
+	);
+});
+
+describe("a model attempt whose records fail", () => {
+	const dbDown = () => new SqlError({ reason: new ConnectionError({ cause: new Error("db down"), message: "db down" }) });
+	const runWithBrokenRecords = (parts: LanguageModelV4StreamPart[] | Error) =>
+		Effect.gen(function* () {
+			const logs: string[] = [];
+			const logger = Logger.make(({ message }) => void logs.push((Array.isArray(message) ? message : [message]).map(String).join(" ")));
+			const model = new MockLanguageModelV4({
+				doStream: async () => {
+					if (parts instanceof Error) throw parts;
+					return { stream: simulateReadableStream({ chunks: parts }) };
+				},
+			});
+			const record: ModelCalls.ModelCallRecord = { id: "rec", start: () => Effect.fail(dbDown()), finish: () => Effect.void, fail: () => Effect.fail(dbDown()) };
+			const layer = Layer.mergeAll(
+				Layer.mock(ModelCalls.ModelCalls)({ record: () => Effect.succeed(record) }),
+				Layer.mock(ChatModels.ChatModels)({ make: () => Effect.succeed(model) }),
+				Layer.mock(WorkflowRuns.WorkflowRuns)({ status: () => Effect.succeed("running" as const) }),
+				Layer.mock(CompactionStore.CompactionStore)({ saveTokenRatio: () => Effect.fail(dbDown()) }),
+				Layer.mock(AutoRouter.AutoRouter)({ answeringModel: () => Effect.succeedNone }),
+				Logger.layer([logger]),
+			);
+			const modelCall: ModelCall = {
+				runId: "r1",
+				threadId: "t1",
+				owner: "o1",
+				modelId: "test/model",
+				instructions: "Answer.",
+				messages: [{ role: "user", content: "Hi" }],
+				tools: [],
+				estimated: { text: 80, media: 0 },
+			};
+			const exit = yield* Effect.exit(ModelAttempt.run(modelCall, new WritableStream<ModelCallStreamPart>(), { stepId: "s1", attempt: 1 }).pipe(Effect.provide(layer)));
+			return { exit, logs };
+		});
+
+	it.live("logs a started call and a token ratio it could not record, and still answers", () =>
+		Effect.gen(function* () {
+			const { exit, logs } = yield* runWithBrokenRecords(answer("gen-1"));
+			assert.isTrue(Exit.isSuccess(exit));
+			assert.isAtLeast(logs.filter((line) => line.includes("db down")).length, 2);
+		}),
+	);
+
+	it.live("logs a failed call it could not record, and fails the attempt", () =>
+		Effect.gen(function* () {
+			const { exit, logs } = yield* runWithBrokenRecords(new Error("model refused"));
+			assert.isTrue(Exit.isFailure(exit));
+			assert.isTrue(logs.some((line) => line.includes("db down")));
 		}),
 	);
 });

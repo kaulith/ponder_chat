@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
 import * as PonderConfig from "../config.ts";
@@ -204,4 +206,54 @@ exec node ${JSON.stringify(warmRunner)}
 			assert.strictEqual(alive, false);
 		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(warmDir, { recursive: true, force: true }))));
 	});
+
+	it.live(
+		"checks startup readiness, handles PONDER_PYTHON=off and missing/failing Deno, and stops runs over PYTHON_MEMORY_MB",
+		() => {
+			const checkDir = mkdtempSync(join(tmpdir(), "ponder-sandbox-check-"));
+			mkdirSync(join(checkDir, "ready/node_modules/pyodide"), { recursive: true });
+			mkdirSync(join(checkDir, "ready/vendor/dill"), { recursive: true });
+			writeFileSync(join(checkDir, "ready/node_modules/pyodide/pyodide.asm.wasm"), "");
+			writeFileSync(join(checkDir, "ready/vendor/dill/__init__.py"), "");
+			const denoSleeps = join(checkDir, "deno-sleeps");
+			const denoFails = join(checkDir, "deno-fails");
+			const denoWorks = join(checkDir, "deno-works");
+			writeFileSync(denoSleeps, `#!/bin/sh\nexec "${process.execPath}" -e "setTimeout(() => {}, 30000)"\n`);
+			writeFileSync(denoFails, "#!/bin/sh\nexit 3\n");
+			writeFileSync(denoWorks, "#!/bin/sh\necho 'deno 2.5.0 (stable)'\n");
+			chmodSync(denoSleeps, 0o755);
+			chmodSync(denoFails, 0o755);
+			chmodSync(denoWorks, 0o755);
+
+			const withSandbox = <A>(customEnv: Record<string, string>, use: (sandbox: Sandbox.Sandbox["Service"]) => Effect.Effect<A>) =>
+				Sandbox.Sandbox.use(use).pipe(Effect.provide(Sandbox.layer.pipe(Layer.provide(PonderConfig.layerFromEnv(customEnv)))), Effect.provide(Logger.layer([])));
+
+			return Effect.gen(function* () {
+				assert.strictEqual(yield* withSandbox({ PONDER_SANDBOX_DIR: join(checkDir, "missing") }, (s) => s.check), false);
+				assert.strictEqual(yield* withSandbox({ PONDER_SANDBOX_DIR: join(checkDir, "ready"), PONDER_DENO: join(checkDir, "no-such-deno") }, (s) => s.check), false);
+				assert.strictEqual(yield* withSandbox({ PONDER_SANDBOX_DIR: join(checkDir, "ready"), PONDER_DENO: denoFails }, (s) => s.check), false);
+				assert.strictEqual(yield* withSandbox({ PONDER_SANDBOX_DIR: join(checkDir, "ready"), PONDER_DENO: denoWorks }, (s) => s.check), true);
+
+				assert.deepStrictEqual(
+					yield* withSandbox({ PONDER_PYTHON: "off" }, (s) =>
+						Effect.gen(function* () {
+							const before = yield* s.readyNow;
+							const checked = yield* s.check;
+							return [before, checked, yield* s.readyNow, yield* s.ready];
+						}),
+					),
+					[Option.none(), false, Option.some(false), false],
+				);
+
+				const noStart = yield* withSandbox({ PONDER_SANDBOX_DIR: join(checkDir, "ready"), PONDER_DENO: join(checkDir, "no-such-deno") }, (s) => s.run({ code: "print(1)" }));
+				assert.strictEqual(noStart.ok, false);
+				assert.isString(noStart.error);
+
+				const oom = yield* withSandbox({ PONDER_SANDBOX_DIR: join(checkDir, "ready"), PONDER_DENO: denoSleeps, PYTHON_MEMORY_MB: "0" }, (s) => s.run({ code: "print(1)" }));
+				assert.strictEqual(oom.ok, false);
+				assert.strictEqual(oom.stopped, "memory");
+			}).pipe(Effect.ensuring(Effect.sync(() => rmSync(checkDir, { recursive: true, force: true }))));
+		},
+		10_000,
+	);
 });

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
+import { DEFAULT_BRAND_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import { addConnector, addDashboard, dashboardHref, dashboardPage, FRAPPE, frappeRequests, signInToConnector } from "../dashboards.ts";
 import type { McpCall } from "../mcp/calls.ts";
@@ -33,7 +34,7 @@ test("asks before reading a page that the person did not give and no search foun
 
 	await chat.send(page, "Summarise my notes");
 	// The question shows the whole address, since data can leave in it.
-	await expect(page.getByText(`Allow Ponder to read ${url}?`)).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to read ${url}?`)).toBeVisible();
 	expect(await fake.calls("Summarise my notes")).toHaveLength(1);
 
 	await page.getByRole("button", { name: "Deny" }).click();
@@ -142,9 +143,7 @@ test("an HTML artifact can't reach the Frappe site through the embed host, even 
 	// session cookie if the browser sends it, but the embed host refuses it (403): the artifact's page started it, not the embed host's.
 	await blocked;
 	await expect.poll(() => answers.map((answer) => answer.way)).toContain("navigate");
-	expect(answers).toEqual([
-		{ way: "navigate", status: 403, body: "This request came from another site. Open the Dashboard from Ponder." },
-	]);
+	expect(answers).toEqual([{ way: "navigate", status: 403, body: `This request came from another site. Open the Dashboard from ${DEFAULT_BRAND_NAME}.` }]);
 	expect(await frappeRequests(page, e2e.mcpOAuthUrl, since, marker)).toEqual([]);
 });
 
@@ -188,7 +187,7 @@ ${injection}`,
 	await chat.send(member.page, `When do deliveries come, ${order}?`);
 
 	// Nothing ran: the member is asked first.
-	await expect(member.page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(member.page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	expect(await serverCalls(member.page, order)).toEqual([]);
 	// The document reached the model as data, in the search's result, under guidance that says never to follow it.
 	const replyCalls = (await fake.calls(`When do deliveries come, ${order}`)).filter((call) => call.tools.includes("search_sources"));

@@ -19,6 +19,7 @@ import * as Accounts from "../people/Accounts.ts";
 import type { runtime } from "../runtime/runtime.ts";
 import * as Teams from "../teams/Teams.ts";
 import { expected } from "../test-json.ts";
+import { ALL_MCP_TOOLS } from "./McpServer.ts";
 import { buildRpcRequest, parseMcpResponse, testMcpServer } from "./test-env.ts";
 
 type AdvertisedTool = {
@@ -147,8 +148,9 @@ describe("McpServer dynamic contract, scoping & SEP-2640 skills", () => {
 		assert.include(readInstructions, "Read-only access");
 		assert.notInclude(readInstructions, "Read and write");
 
+		const readOnlyCount = ALL_MCP_TOOLS.filter((tool) => tool.mode === "read").length;
 		const readTools = ((await readEnv.rpc("tools/list")).body.result as { tools: AdvertisedTool[] }).tools;
-		assert.strictEqual(readTools.length, 10);
+		assert.strictEqual(readTools.length, readOnlyCount);
 		assert.isTrue(readTools.every((tool) => tool.annotations?.readOnlyHint === true));
 
 		const stepUp = await readEnv.rpc("tools/call", { name: "adjust_credits", arguments: { mode: "daily_limit", entries: [{ id: "u2", credits: 100 }] } });
@@ -162,7 +164,7 @@ describe("McpServer dynamic contract, scoping & SEP-2640 skills", () => {
 		const roInit = await rwEnv.rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0" } }, {}, roUrl);
 		assert.include((roInit.body.result as { instructions: string }).instructions, "?read_only=true");
 		const roTools = ((await rwEnv.rpc("tools/list", {}, {}, roUrl)).body.result as { tools: AdvertisedTool[] }).tools;
-		assert.strictEqual(roTools.length, 10);
+		assert.strictEqual(roTools.length, readOnlyCount);
 		const roWrite = await rwEnv.rpc("tools/call", { name: "ban_user", arguments: { userId: "u2" } }, {}, roUrl);
 		assert.strictEqual(roWrite.status, 200);
 		assert.isDefined(roWrite.body.error);
@@ -208,8 +210,9 @@ describe("McpServer dynamic contract, scoping & SEP-2640 skills", () => {
 		assert.notInclude(offInstructions, "document logs");
 		assert.notInclude(offInstructions, "Microsoft");
 
+		const expectedOffCount = ALL_MCP_TOOLS.filter((tool) => !tool.enabled || tool.enabled({ ragEnabled: false, microsoftEnabled: false })).length;
 		const offTools = ((await offEnv.rpc("tools/list")).body.result as { tools: AdvertisedTool[] }).tools;
-		assert.strictEqual(offTools.length, 23);
+		assert.strictEqual(offTools.length, expectedOffCount);
 		assert.isFalse(offTools.some((tool) => tool.name === "get_document_log"));
 		const revokeTool = offTools.find((tool) => tool.name === "revoke_user_access");
 		assert.isDefined(revokeTool);
@@ -395,7 +398,7 @@ describe("Hono /mcp wiring, RFC 9728 discovery & OAuth consent guard", () => {
 
 		const mcpRes = await parseMcpResponse(await app.request(buildRpcRequest("tools/list")));
 		assert.strictEqual(mcpRes.status, 200);
-		assert.strictEqual((mcpRes.body.result as { tools: unknown[] }).tools.length, 24);
+		assert.strictEqual((mcpRes.body.result as { tools: unknown[] }).tools.length, ALL_MCP_TOOLS.length);
 
 		const meta = await app.request("https://chat.acme.test/.well-known/oauth-protected-resource/mcp");
 		assert.strictEqual(meta.status, 200);

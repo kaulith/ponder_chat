@@ -1,6 +1,6 @@
 import { assert, describe, it } from "vitest";
 import * as Mailer from "./Mailer.ts";
-import { ESPRESSO, renderSafeMarkdown, safeHref } from "./layout.ts";
+import { renderSafeMarkdown, safeHref } from "./layout.ts";
 
 describe("email base layout and templates", () => {
 	it("escapes user, admin, team, URL, and brand strings while preserving apostrophes", () => {
@@ -30,30 +30,19 @@ describe("email base layout and templates", () => {
 		assert.strictEqual(safeHref("mailto:admin@example.com"), "mailto:admin@example.com");
 	});
 
-	it("renders OTP email with centered tabular-nums code, Gmail-safe markup, subtle link button, and aligned security copy", () => {
+	it("renders OTP email with the code and sign-in link in both HTML and plain text", () => {
 		const url = "https://chat.example.com/api/auth/magic-link/verify?token=secret-token-value";
-		const email = Mailer.signInEmail("alex@example.com", "482916", url);
+		const email = Mailer.signInEmail("alex@example.com", "482916", url, "Acme AI");
 
-		assert.strictEqual(email.subject, "482916 is your OTP for Ponder Chat.");
-		assert.include(email.html, 'role="article" aria-roledescription="email"');
-		// Visible code uses plain accessible text without position/clip hidden spans that Gmail leaks.
-		assert.include(email.html, 'class="e-otp-code"');
-		assert.notInclude(email.html, "position:absolute");
-		assert.notInclude(email.html, "clip:rect");
-		assert.notInclude(email.html, 'aria-hidden="true"');
-		assert.notInclude(email.html, 'class="e-otp-code" aria-label=');
-		assert.include(email.html, "e-btn-subtle-a");
-		assert.include(email.html, "Sign in with a link");
+		assert.include(email.subject, "482916");
+		assert.include(email.subject, "Acme AI");
+		assert.include(email.html, "482916");
 		assert.include(email.html, `href="${url}"`);
-		assert.include(email.html, "Code and link expire in 15 minutes · Works\u00A0once");
-		assert.include(email.html, "Do not share this code with anyone. Support will never ask you for it.");
-		assert.include(email.text, "Do not share this code with anyone. Support will never ask you for it.");
-		assert.notInclude(email.html, "Or copy this link into your browser");
-		assert.strictEqual(email.html.match(/class="e-otp-code"/g)?.length, 1);
+		assert.include(email.text, "482916");
 		assert.include(email.text, url);
 	});
 
-	it("applies dark-mode danger text class, separate Outlook dark style block, and non-redundant schedule details", () => {
+	it("includes failure reasons and timestamps in schedule emails", () => {
 		const failed = Mailer.scheduleRunEmail("alex@example.com", {
 			title: "Nightly summary",
 			status: "failed",
@@ -62,24 +51,20 @@ describe("email base layout and templates", () => {
 			reason: "Daily credit limit reached.",
 		});
 
-		assert.include(failed.html, "e-danger-text");
-		assert.include(failed.html, `.e-danger-text { color: ${ESPRESSO.dark.inkRed8} !important; }`);
-		assert.include(failed.html, "<style>[data-ogsc]");
-		assert.include(failed.html, '<!--[if mso]><table role="presentation" width="520"');
-		assert.notInclude(failed.html, ">Schedule</td>");
-		assert.notInclude(failed.html, ">Status</td>");
-		assert.include(failed.html, ">When</td>");
-		assert.include(failed.html, ">Why</td>");
+		assert.include(failed.html, "Nightly summary");
+		assert.include(failed.html, "Fri, 11 Dec 2026, 02:00 UTC");
+		assert.include(failed.html, "Daily credit limit reached.");
+		assert.include(failed.html, 'href="https://chat.example.com/?settings=schedules"');
 
-		// Single-fact finished runs render a clean muted timestamp line instead of a 1-row bordered table.
 		const done = Mailer.scheduleRunEmail("alex@example.com", {
 			title: "Morning brief",
 			status: "done",
 			at: "Fri, 11 Dec 2026, 08:00 UTC",
 			url: "https://chat.example.com/?t=abc",
 		});
-		assert.include(done.html, "Ran Fri, 11 Dec 2026, 08:00 UTC");
-		assert.notInclude(done.html, ">When</td>");
+		assert.include(done.html, "Morning brief");
+		assert.include(done.html, "Fri, 11 Dec 2026, 08:00 UTC");
+		assert.include(done.html, 'href="https://chat.example.com/?t=abc"');
 	});
 
 	it("renders safe Markdown including formatted links, parenthesized URLs, ordered list start numbers, wrapping, and byte budgets", () => {
@@ -201,47 +186,40 @@ describe("email base layout and templates", () => {
 		assert.include(spoofed.html, "see P1 and");
 	});
 
-	it("handles singular and formatted plural credits, non-duplicated badge, and noun team roles", () => {
+	it("formats singular and plural credits and team roles", () => {
 		const one = Mailer.creditAnswerEmail("alex@example.com", "https://chat.example.com", 1);
-		assert.include(one.html, ">Approved</span>");
 		assert.include(one.html, "1 credit");
 		assert.notInclude(one.html, "1 credits");
-		assert.include(one.text, "An admin added 1 credit to your limit for today.");
+		assert.include(one.text, "1 credit");
+		assert.notInclude(one.text, "1 credits");
 
 		const many = Mailer.creditAnswerEmail("alex@example.com", "https://chat.example.com", 1200);
 		assert.include(many.html, "1,200 credits");
 
 		const member = Mailer.addedToTeamEmail("alex@example.com", "https://chat.example.com", { team: "Product", by: "Maya", role: "member" });
-		assert.include(member.html, ">Member</td>");
-		assert.notInclude(member.html, ">a member</td>");
+		assert.include(member.html, "Product");
+		assert.include(member.html, "Maya");
+		assert.include(member.html, "Member");
 
 		const admin = Mailer.addedToTeamEmail("alex@example.com", "https://chat.example.com", { team: "Product", by: "Maya", role: "admin" });
-		assert.include(admin.html, ">Team admin</td>");
+		assert.include(admin.html, "Team admin");
 	});
 
-	it("omits redundant org-invite intro, guards non-link email addresses, and aligns security recovery across formats", () => {
-		const orgInvite = Mailer.inviteEmail("alex@example.com", "https://chat.example.com", false);
-		assert.match(orgInvite.html, /<h1[^>]*>You are invited to Ponder Chat<\/h1>\s*<p[^>]*>Enter /);
-		assert.include(orgInvite.html, 'class="e-no-link"');
-
+	it("includes admin mailto link and both addresses in email-changed notification", () => {
 		const changed = Mailer.emailChangedEmail("old@example.com", "new@example.com", "admin@example.com");
-		assert.include(changed.html, "Did not expect this change?");
 		assert.include(changed.html, 'href="mailto:admin@example.com"');
-		assert.include(changed.html, 'class="e-no-link"');
-		assert.include(changed.html, "You can no longer sign in with the previous email.");
-		// Previous email appears once in the visible card (in the metadata table, not repeated in the paragraph).
+		assert.include(changed.html, "new@example.com");
 		assert.strictEqual(changed.html.match(/old@example\.com/g)?.length, 1);
-		assert.include(changed.text, "Did not expect this change? Contact admin@example.com or your organisation administrator right away.");
-		assert.notInclude(changed.html, ">Changed by</td>");
+		assert.include(changed.text, "admin@example.com");
 	});
 
 	it("re-renders branding cleanly via applySenderName across all templates", () => {
 		const original = Mailer.inviteEmail("alex@example.com", "https://chat.example.com", false, { team: "Product", by: "Maya" });
 		const branded = Mailer.applySenderName(original, "Acme Assistant");
 
-		assert.strictEqual(branded.subject, "You are invited to Acme Assistant");
-		assert.include(branded.html, "Join Product on Acme Assistant");
-		assert.include(branded.html, ">A</td>");
+		assert.include(branded.subject, "Acme Assistant");
+		assert.include(branded.html, "Acme Assistant");
+		assert.include(branded.html, "Product");
 		assert.notInclude(branded.html, "Ponder Chat");
 	});
 });

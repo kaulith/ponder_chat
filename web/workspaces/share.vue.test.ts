@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount as vtuMount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import type { VNodeChild } from "vue";
@@ -205,7 +205,23 @@ function detail(overrides: Partial<WorkspaceDetail> = {}): WorkspaceDetail {
 
 const team = (overrides: Partial<WorkspaceTeam> = {}): WorkspaceTeam => ({ id: "t1", name: "Ops", access: "ask", memberCount: 3, archived: false, ...overrides }) as WorkspaceTeam;
 
+const mounted: { unmount: () => void }[] = [];
+const mount = ((...args: Parameters<typeof vtuMount>) => {
+	const wrapper = vtuMount(...args);
+	mounted.push(wrapper);
+	return wrapper;
+}) as typeof vtuMount;
+
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
+	me.value = null;
+	workspaceDialog.open = false;
+	sharing.saved.value = {} as WorkspaceDetail;
+	sharing.members.value = [];
+	sharing.teams.value = [];
+	sharing.orgAccess.value = "none";
+	sharing.api = null;
+	sharing.events = null;
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";

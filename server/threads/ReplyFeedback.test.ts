@@ -3,7 +3,7 @@
  * pure checks run anywhere; database checks run against a real Postgres when
  * TEST_DATABASE_URL is set, in their own rows, and delete them at the end.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import type { UIMessage } from "ai";
 import * as Effect from "effect/Effect";
@@ -11,10 +11,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { feedbackByModel } from "../admin/usage.ts";
 import * as PonderConfig from "../config.ts";
+import * as Models from "../models/Models.ts";
 import * as Database from "../runtime/Database.ts";
 import * as Runs from "../telemetry/Runs.ts";
 import * as ReplyFeedback from "./ReplyFeedback.ts";
 import * as Threads from "./Threads.ts";
+
+const [MODEL_A, MODEL_B] = Models.MODELS;
 
 describe("runIdFromMessage", () => {
 	it("extracts the workflow run id from a reply message id", () => {
@@ -27,17 +30,17 @@ describe("runIdFromMessage", () => {
 describe("feedbackByModel", () => {
 	it("sums votes, rolls dated ids into display names, and computes down share", () => {
 		const summary = feedbackByModel([
-			{ model: "anthropic/claude-haiku-5.5", rating: "up", votes: 3 },
-			{ model: "anthropic/claude-haiku-5.5-20261001", rating: "down", votes: 1 },
-			{ model: "openai/gpt-6-luna", rating: "down", votes: 2 },
-			{ model: "openai/gpt-6-luna", rating: "up", votes: 1 },
+			{ model: MODEL_A.id, rating: "up", votes: 3 },
+			{ model: `${MODEL_A.id}-20261001`, rating: "down", votes: 1 },
+			{ model: MODEL_B.id, rating: "down", votes: 2 },
+			{ model: MODEL_B.id, rating: "up", votes: 1 },
 			{ model: null, rating: "up", votes: 1 },
 		]);
 		assert.strictEqual(summary.up, 5);
 		assert.strictEqual(summary.down, 3);
 		assert.deepStrictEqual(summary.byModel, [
-			{ model: "GPT-6 Luna", up: 1, down: 2, downRate: 66.7 },
-			{ model: "Claude Haiku 5.5", up: 3, down: 1, downRate: 25 },
+			{ model: MODEL_B.name, up: 1, down: 2, downRate: 66.7 },
+			{ model: MODEL_A.name, up: 3, down: 1, downRate: 25 },
 			{ model: "Unknown", up: 1, down: 0, downRate: 0 },
 		]);
 	});
@@ -74,6 +77,15 @@ const userMessage = (id: string): UIMessage => ({
 });
 
 describe.skipIf(!url)("ReplyFeedback", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql.unsafe(`drop schema if exists ${schema} cascade`);
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("migrates twice cleanly", () =>
 			Effect.gen(function* () {
@@ -99,11 +111,7 @@ describe.skipIf(!url)("ReplyFeedback", () => {
 				const tid = threadId("a");
 				const autoReplyId = `msg-auto-${runTag}`;
 				const directReplyId = `msg-direct-${runTag}`;
-				yield* threads.save(tid, owner, [
-					userMessage(`u-${runTag}`),
-					assistantMessage(autoReplyId, "openrouter/auto"),
-					assistantMessage(directReplyId, "openai/gpt-5.4"),
-				]);
+				yield* threads.save(tid, owner, [userMessage(`u-${runTag}`), assistantMessage(autoReplyId, "openrouter/auto"), assistantMessage(directReplyId, MODEL_B.id)]);
 				// Under Auto, `runs` records the actual model OpenRouter picked.
 				yield* runs.insert({
 					id: `auto-${runTag}:step-1:1`,
@@ -111,7 +119,7 @@ describe.skipIf(!url)("ReplyFeedback", () => {
 					threadId: tid,
 					user: owner,
 					functionId: "chat",
-					model: "anthropic/claude-haiku-5.5",
+					model: MODEL_A.id,
 					steps: 1,
 					inputTokens: 10,
 					outputTokens: 20,
@@ -139,8 +147,8 @@ describe.skipIf(!url)("ReplyFeedback", () => {
 					select message_id, run_id, model, workspace_id, rating
 					from reply_feedback where thread_id = ${tid} order by message_id`;
 				assert.deepStrictEqual(rows, [
-					{ message_id: autoReplyId, run_id: `auto-${runTag}`, model: "anthropic/claude-haiku-5.5", workspace_id: null, rating: "up" },
-					{ message_id: directReplyId, run_id: `direct-${runTag}`, model: "openai/gpt-5.4", workspace_id: null, rating: "down" },
+					{ message_id: autoReplyId, run_id: `auto-${runTag}`, model: MODEL_A.id, workspace_id: null, rating: "up" },
+					{ message_id: directReplyId, run_id: `direct-${runTag}`, model: MODEL_B.id, workspace_id: null, rating: "down" },
 				]);
 			}),
 		);
@@ -183,8 +191,6 @@ describe.skipIf(!url)("ReplyFeedback", () => {
 
 				const after = yield* sql<{ count: number }>`select count(*)::int as count from reply_feedback where thread_id = ${tid}`;
 				assert.strictEqual(after[0]?.count, 0);
-
-				yield* sql.unsafe(`drop schema if exists ${schema} cascade`);
 			}),
 		);
 	});

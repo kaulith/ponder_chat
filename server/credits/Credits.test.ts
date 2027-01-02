@@ -7,7 +7,7 @@
  * The day is the clock's: `at(...)` gives the code a fixed wall clock (the database's
  * own `now()` is not moved, so the rows of other days are written with their dates).
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -65,6 +65,15 @@ const charged = (user: string, createdAt: string, costUsd: string, functionId = 
 	});
 
 describe.skipIf(!base)("Credits", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`drop schema if exists ${sql.literal(schema)} cascade`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("migrates twice without a change", () =>
 			Effect.gen(function* () {
@@ -185,13 +194,6 @@ describe.skipIf(!base)("Credits", () => {
 				yield* settings.setOrgDailyCredits(null, "test-admin");
 				assert.strictEqual(status.remaining, 0);
 				assert.isTrue(status.orgLimitReached);
-			}),
-		);
-
-		it.effect("drops the test's schema", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`drop schema ${sql.literal(schema)} cascade`;
 			}),
 		);
 	});

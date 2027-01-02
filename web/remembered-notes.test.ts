@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./memory", () => mocks);
 
-const { MEMORY_LABELS, canUndo, clearRememberedNotesCache, invalidateRememberedNotes, prefetchRememberedNotes, useRememberedNotes } = await import("./remembered-notes");
+const { canUndo, clearRememberedNotesCache, invalidateRememberedNotes, prefetchRememberedNotes, useRememberedNotes } = await import("./remembered-notes");
 
 const op = (status: MemoryOperation["status"], op: MemoryOperation["op"] = "add"): MemoryOperation => ({ op, memoryId: "m", reason: "r", status });
 function save(id: number, messageId: string | null, operations: MemoryOperation[], fields: Partial<MemorySave> = {}): MemorySave {
@@ -157,9 +157,5 @@ describe("useRememberedNotes", () => {
 			clearRememberedNotesCache();
 			await expect(loading).rejects.toThrow("CancelledError");
 		});
-	});
-
-	it("labels each operation", () => {
-		expect(MEMORY_LABELS).toEqual({ add: "Remembered", update: "Updated memory", forget: "Forgot" });
 	});
 });

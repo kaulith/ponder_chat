@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import type postgres from "postgres";
 import { MONTH_NAMES } from "../../shared/schedules.ts";
 import type { SentEmail } from "../fake/script.ts";
 import { chat, expect, jsonOf, test, type Fake } from "../fixtures.ts";
@@ -12,6 +13,17 @@ import { chat, expect, jsonOf, test, type Fake } from "../fixtures.ts";
  */
 
 const ZONE = "Asia/Kolkata";
+const RUN_COST_USD = 0.005;
+
+async function expectedCreditsLabel(db: postgres.Sql, usd: number) {
+	const rows = await db<{ credits_per_usd: number }[]>`select credits_per_usd from settings where id = 1`;
+	const row = rows.at(0);
+	expect(row).toBeDefined();
+	if (!row) throw new Error("Expected settings row with credits_per_usd.");
+	expect(row.credits_per_usd).toBeGreaterThan(0);
+	const credits = Math.round(usd * row.credits_per_usd * 10) / 10;
+	return `${credits} ${credits === 1 ? "credit" : "credits"}`;
+}
 
 /** A word no other test's message has, so the fake's scripts of each test stay apart. */
 const unique = (prefix: string) => `${prefix}${randomBytes(3).toString("hex")}`;
@@ -33,7 +45,17 @@ type Created = { schedule: { id: string } };
 /** A daily schedule made through the API, for the tests that start from one that exists. */
 async function createSchedule(page: Page, title: string, prompt: string) {
 	const response = await page.request.post("/api/schedules", {
-		data: { title, prompt, rule: { freq: "daily", hour: 7, minute: 30 }, timezone: ZONE, model: "auto", web: "off", workspaceId: null, notify: "every_run", includeReplyEmail: false },
+		data: {
+			title,
+			prompt,
+			rule: { freq: "daily", hour: 7, minute: 30 },
+			timezone: ZONE,
+			model: "auto",
+			web: "off",
+			workspaceId: null,
+			notify: "every_run",
+			includeReplyEmail: false,
+		},
 	});
 	expect(response.status(), await response.text()).toBe(201);
 	return (await jsonOf<Created>(response)).schedule.id;
@@ -60,7 +82,7 @@ const statusLine = (page: Page) => settingsDialog(page).locator('[data-slot="sch
 
 /** Run now on the schedule's page, then the run's chat in the sidebar: titled, with the clock and the unread dot. */
 async function runNow(page: Page, fake: Fake, title: string, prompt: string, reply: string) {
-	await fake.chat({ match: prompt, steps: [{ text: reply, cost: 0.005 }] });
+	await fake.chat({ match: prompt, steps: [{ text: reply, cost: RUN_COST_USD }] });
 	await openSchedule(page, title);
 	await settingsDialog(page).getByRole("button", { name: "Run now" }).click();
 	await expect(page.getByText(`Running “${title}”`)).toBeVisible();
@@ -78,7 +100,7 @@ test("the toast of Run now opens the run's chat from Settings", async ({ page, f
 	const title = unique("Morning brief ");
 	const prompt = `Summarise the weather. ${unique("weather-")}`;
 	await createSchedule(page, title, prompt);
-	await fake.chat({ match: prompt, steps: [{ text: "Sunny all day.", cost: 0.005 }] });
+	await fake.chat({ match: prompt, steps: [{ text: "Sunny all day.", cost: RUN_COST_USD }] });
 	await openSchedules(page);
 	await openSchedule(page, title);
 	await settingsDialog(page).getByRole("button", { name: "Run now" }).click();
@@ -130,10 +152,11 @@ test("a schedule asked for in a chat shows its card, is saved once approved, and
 	await expect(statusLine(page)).toContainText("Next run in");
 });
 
-test("Run now opens an unread chat with the answer, logs the run with its cost, and emails without the answer", async ({ page, fake, person }) => {
+test("Run now opens an unread chat with the answer, logs the run with its cost, and emails without the answer", async ({ page, fake, person, db }) => {
 	const title = unique("Morning brief ");
 	const prompt = `Summarise the weather. ${unique("weather-")}`;
 	const reply = unique("Sunny all day, ");
+	const creditsLabel = await expectedCreditsLabel(db, RUN_COST_USD);
 	await createSchedule(page, title, prompt);
 	await openSchedules(page);
 
@@ -141,9 +164,7 @@ test("Run now opens an unread chat with the answer, logs the run with its cost, 
 
 	// The email says the title, the status and the link, and not the answer.
 	let email: SentEmail | undefined;
-	await expect
-		.poll(async () => (email = (await fake.emails(person.email)).find((each) => each.subject === `“${title}” finished`)), { message: "the run's email" })
-		.toBeTruthy();
+	await expect.poll(async () => (email = (await fake.emails(person.email)).find((each) => each.subject === `“${title}” finished`)), { message: "the run's email" }).toBeTruthy();
 	if (!email) throw new Error("No email about the run.");
 	expect(email.text).toContain(`Schedule: ${title}`);
 	expect(email.text).toContain("Status:");
@@ -163,15 +184,15 @@ test("Run now opens an unread chat with the answer, logs the run with its cost, 
 	await expect(sidebarRow(page, runTitle(title))).toBeVisible();
 	await expect(sidebarRow(page, runTitle(title)).getByRole("img", { name: "Unread" })).toHaveCount(0);
 
-	// The schedule's page: the run, with its credits ($0.005 is 5 credits), and the totals of its last 30 days.
+	// The schedule's page: the run, with its credits derived from configured creditsPerUsd, and the totals of its last 30 days.
 	await openSchedules(page);
 	await openSchedule(page, title);
 	const history = settingsDialog(page).locator('ul[data-slot="schedule-runs"]');
 	const run = history.getByRole("button", { name: /^Open the chat of the run/ });
 	await expect(run).toHaveCount(1);
-	await expect(run).toContainText("5 credits");
+	await expect(run).toContainText(creditsLabel);
 	await expect(run.locator('[data-slot="run-note"]')).toHaveCount(0);
-	await expect(settingsDialog(page).locator('[data-slot="schedule-totals"]')).toHaveText("Last 30 days · 1 done · 5 credits");
+	await expect(settingsDialog(page).locator('[data-slot="schedule-totals"]')).toHaveText(`Last 30 days · 1 done · ${creditsLabel}`);
 
 	// The run opens its chat, and Settings closes.
 	await run.click();
@@ -180,21 +201,24 @@ test("Run now opens an unread chat with the answer, logs the run with its cost, 
 	await expect(chat.reply(page)).toContainText(reply);
 });
 
-test("a schedule pauses, resumes and deletes from Settings, and the chat of its run stays", async ({ page, fake }) => {
+test("a schedule pauses, resumes and deletes from Settings, and the chat of its run stays", async ({ page, fake, db }) => {
 	const title = unique("Weekly notes ");
 	const prompt = `Write a short poem. ${unique("poem-")}`;
 	const reply = unique("Roses are red, ");
+	const creditsLabel = await expectedCreditsLabel(db, RUN_COST_USD);
 	await createSchedule(page, title, prompt);
 	await openSchedules(page);
 
 	// Run now on the schedule's page: its history follows the run to its end while the page stays open.
-	await fake.chat({ match: prompt, steps: [{ text: reply, cost: 0.005 }] });
+	await fake.chat({ match: prompt, steps: [{ text: reply, cost: RUN_COST_USD }] });
 	const row = scheduleRow(page, title);
 	await openSchedule(page, title);
 	await settingsDialog(page).getByRole("button", { name: "Run now" }).click();
 	await expect(page.getByText(`Running “${title}”`)).toBeVisible();
-	const run = settingsDialog(page).locator('ul[data-slot="schedule-runs"]').getByRole("button", { name: /^Open the chat of the run/ });
-	await expect(run).toContainText("5 credits");
+	const run = settingsDialog(page)
+		.locator('ul[data-slot="schedule-runs"]')
+		.getByRole("button", { name: /^Open the chat of the run/ });
+	await expect(run).toContainText(creditsLabel);
 
 	// Pause and Resume are in the page's menu; the line under the title and the list's row follow.
 	await moreActions(page).click();

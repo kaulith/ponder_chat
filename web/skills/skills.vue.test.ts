@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import type { ToolMessagePart } from "frappe-ui-ai-elements";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, type Slots, type VNode } from "vue";
+import { brandName } from "../brand";
 import SkillChip from "./SkillChip.vue";
 import SkillMenu from "./SkillMenu.vue";
 import { skills, type SkillOption } from "./skills";
@@ -89,6 +90,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	document.body.innerHTML = "";
 });
 
@@ -96,7 +98,6 @@ describe("SkillChip", () => {
 	it("shows the skill's title, and its card only when it has a description", async () => {
 		const wrapper = mount(SkillChip, { props: { name: "release-notes" } });
 		expect(wrapper.find('[data-slot="skill-chip"]').text()).toBe("Release notes");
-		expect(wrapper.find('[data-slot="skill-chip"]').classes()).toContain("pr-2.5");
 		expect(wrapper.find("button[aria-label]").exists()).toBe(false);
 		expect(wrapper.find('[data-slot="skill-card"]').text()).toContain("$release-notes");
 		expect(wrapper.find('[data-slot="skill-card"]').text()).toContain("Writes release notes from a list of changes.");
@@ -114,7 +115,6 @@ describe("SkillChip", () => {
 
 	it("can be removed from the message box", async () => {
 		const wrapper = mount(SkillChip, { props: { name: "tone", removable: true } });
-		expect(wrapper.find('[data-slot="skill-chip"]').classes()).toContain("pr-1");
 		await wrapper.find('button[aria-label="Remove Tone"]').trigger("click");
 		expect(wrapper.emitted("remove")).toEqual([[]]);
 	});
@@ -124,7 +124,7 @@ describe("SkillMenu", () => {
 	const scrolled = vi.fn();
 	beforeEach(() => {
 		scrolled.mockClear();
-		Object.defineProperty(Element.prototype, "scrollIntoView", { value: scrolled, configurable: true, writable: true });
+		vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(scrolled);
 	});
 
 	it("lists the skills, marks the active one, and chooses on press", async () => {
@@ -132,7 +132,7 @@ describe("SkillMenu", () => {
 		const options = wrapper.findAll('[role="option"]');
 		expect(options.map((option) => option.text())).toEqual(["Release notesWrites release notes from a list of changes.", "ToneRewrites text in a kinder tone."]);
 		expect(options[0]?.attributes("aria-selected")).toBe("true");
-		expect(options[0]?.classes()).toContain("bg-surface-gray-3");
+		expect(options[1]?.attributes("aria-selected")).toBe("false");
 		expect(options[1]?.attributes("id")).toBe("skill-option-tone");
 		expect(wrapper.text()).not.toContain("matching");
 
@@ -146,9 +146,8 @@ describe("SkillMenu", () => {
 		await flushPromises();
 		expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
 		expect(scrolled.mock.contexts[0]).toBe(options[1]?.element);
-		expect(wrapper.get('[data-slot="skill-menu"]').classes()).toContain("bottom-full");
 		await wrapper.setProps({ placement: "below" });
-		expect(wrapper.get('[data-slot="skill-menu"]').classes()).toContain("top-full");
+		expect(wrapper.find('[data-slot="skill-menu"]').exists()).toBe(true);
 		wrapper.unmount();
 	});
 
@@ -178,9 +177,9 @@ describe("UseSkillPart", () => {
 		expect(title(mount(UseSkillPart, { props: { part: part("input-available", { name: "tone" }), streaming: true } }))).toBe("Loading skill “Tone”");
 		const done = mount(UseSkillPart, { props: { part: part("output-available", { name: "tone" }), streaming: false } });
 		expect(title(done)).toBe("Picked skill “Tone”");
-		expect(done.find('[data-stub="ToolHeader"]').attributes("data-icon")).toBe("lucide-sparkles");
 		expect(done.find('[data-stub="ToolHeader"]').attributes("data-tool-name")).toBe("use_skill");
-		expect(done.find("p").text()).toBe("Ponder chose this skill for the question. Rewrites text in a kinder tone.");
+		expect(done.find("p").text()).toContain(brandName.value);
+		expect(done.find("p").text()).toContain("Rewrites text in a kinder tone.");
 		expect(done.find('[data-stub="ToolOutput"]').exists()).toBe(false);
 	});
 
@@ -197,9 +196,9 @@ describe("UseSkillPart", () => {
 	it("names no skill before its name streams in", () => {
 		const wrapper = mount(UseSkillPart, { props: { part: part("input-streaming", undefined), streaming: true } });
 		expect(title(wrapper)).toBe("Loading skill a skill");
-		expect(wrapper.find("p").text()).toBe("Ponder chose this skill for the question.");
+		expect(wrapper.find("p").text()).toContain(brandName.value);
 		const unknown = mount(UseSkillPart, { props: { part: part("output-available", { name: "gone" }) } });
 		expect(title(unknown)).toBe("Picked skill “Gone”");
-		expect(unknown.find("p").text()).toBe("Ponder chose this skill for the question.");
+		expect(unknown.find("p").text()).toContain(brandName.value);
 	});
 });

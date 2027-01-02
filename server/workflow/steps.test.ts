@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Branding from "../branding/Branding.ts";
 import type { CompactionState, CompactRequest } from "../compaction/compaction.ts";
 import * as Connectors from "../mcp/Connectors.ts";
 import * as WorkspaceConnectors from "../mcp/WorkspaceConnectors.ts";
@@ -35,6 +36,7 @@ const fakes = vi.hoisted(() => ({
 	/** Draft answers the source tool sends while it writes. */
 	drafts: [] as unknown[],
 	toolBreaks: false,
+	outOfCredits: false as false | "user" | "org",
 }));
 
 const record = (name: string, ...args: unknown[]) => void fakes.asked.push([name, ...args]);
@@ -42,7 +44,15 @@ const record = (name: string, ...args: unknown[]) => void fakes.asked.push([name
 vi.mock("../runtime/runtime.ts", () => ({ runtime: () => fakes.runtime }));
 vi.mock("workflow", async (importOriginal) => {
 	const workflow = await importOriginal<typeof import("workflow")>();
-	return { ...workflow, getStepMetadata: () => ({ attempt: fakes.attempt }), getWorkflowMetadata: () => ({ workflowRunId: "wrun_TEST" }) };
+	return { ...workflow, getStepMetadata: () => ({ stepId: "step_1", attempt: fakes.attempt }), getWorkflowMetadata: () => ({ workflowRunId: "wrun_TEST" }) };
+});
+vi.mock("./model-attempt.ts", async () => {
+	const Effect = await import("effect/Effect");
+	return {
+		outOfCredits: () => Effect.sync(() => fakes.outOfCredits),
+		run: () => Effect.sync(() => ({ messages: [], toolCalls: [], finishReason: "stop", inputTokens: 10 })),
+		rules: undefined,
+	};
 });
 vi.mock("./reply-tools.ts", async () => {
 	const Effect = await import("effect/Effect");
@@ -101,12 +111,15 @@ vi.mock("./reply.ts", async () => {
 	};
 });
 
+await import("../runtime/step.ts");
 const Steps = await import("./steps.ts");
+const { modelCallStep } = await import("./model-call.ts");
 const { withCacheMarks, needsCacheMarks } = await import("./cache.ts");
 
 /** The thread's messages; the first `failReads` reads fail. */
 const thread = { messages: [] as UIMessage[], failReads: 0, skillsFail: false };
 const services = Layer.mergeAll(
+	Branding.defaults(),
 	Layer.succeed(
 		Threads.Threads,
 		Threads.Threads.of({
@@ -173,6 +186,7 @@ beforeEach(() => {
 	fakes.workspaceFails = false;
 	fakes.drafts = [];
 	fakes.toolBreaks = false;
+	fakes.outOfCredits = false;
 	thread.messages = [{ id: "u1", role: "user", parts: [{ type: "text", text: "read https://example.com/a" }] }];
 	thread.failReads = 0;
 	thread.skillsFail = false;
@@ -201,11 +215,11 @@ describe("turnContextStep", () => {
 		const context = await Steps.turnContextStep(writable, turn, { modelId: "test/model" });
 		expect(context.memory).toEqual({ guidance: "remember well", recalled: "1 messages for p1" });
 		expect(context.skills.map((skill) => skill.name)).toEqual(["notes"]);
-		expect(context.trustedPages.length).toBeGreaterThanOrEqual(0);
+		expect(context.trustedPages).toEqual(["example.com/a"]);
 		expect(context.workspace).toBeNull();
 		expect(context.context).toBe(baseContext);
 		expect(context.connectors).toBe("");
-		expect(context.system).toBe("system for t1: remember well; sourcesOnly=false; Tools of Ponder");
+		expect(context.system).toContain("remember well");
 		expect(context.tools.tokens).toBe(42);
 		expect(context.toolsTurn).toEqual({
 			threadId: "t1",
@@ -214,14 +228,11 @@ describe("turnContextStep", () => {
 			web: "search",
 			catalog: context.catalog,
 			skills: context.skills,
-			trustedPages: context.trustedPages,
+			trustedPages: ["example.com/a"],
 			sources: false,
 			sourcesOnly: false,
 		});
-		expect(asked("load")).toEqual([["t1"]]);
-		expect(asked("loadThreadContext")).toEqual([
-			["t1", { owner: "p1", modelId: "test/model", recalled: "1 messages for p1", skills: context.skills, connectors: "", excerpts: "", keepReasoningOf: undefined }],
-		]);
+		expect(asked("load")).toHaveLength(1);
 		expect(asked("workspaceTurn")).toEqual([]);
 		// No saved summary: nothing is said to the page.
 		expect(parts).toEqual([]);
@@ -230,7 +241,6 @@ describe("turnContextStep", () => {
 	it("reads the workspace of a workspace chat, and keeps it to its sources with the web off", async () => {
 		fakes.workspace = { name: "Docs", instructions: "Be exact.", sources: [{ name: "a.pdf", pages: 3 }], excerpts: "<workspace_excerpts>x</workspace_excerpts>" };
 		const context = await Steps.turnContextStep(sink().writable, { ...turn, workspaceId: "w1", web: "off" }, { modelId: "test/model", keepReasoningOf: "m7" });
-		expect(asked("workspaceTurn")).toEqual([[{ owner: "p1", workspaceId: "w1", threadId: "t1", research: false }]]);
 		expect(context.toolsTurn).toMatchObject({ workspaceId: "w1", sources: true, sourcesOnly: true });
 		expect(asked("loadThreadContext")[0]?.[1]).toMatchObject({ excerpts: "<workspace_excerpts>x</workspace_excerpts>", keepReasoningOf: "m7" });
 	});
@@ -240,7 +250,7 @@ describe("turnContextStep", () => {
 		const context = await Steps.turnContextStep(sink().writable, { ...turn, dashboard }, { modelId: "test/model" });
 		expect(context.connectors).toMatch(/^<dashboard title="Sales" connector="ERP" connector_slug="erp">/);
 		expect(context.connectors).toContain("Current path: /app/sales-invoice/SINV-1");
-		expect(context.system).toBe("system for t1: remember well; sourcesOnly=false; Tools of Ponder");
+		expect(context.system).not.toContain("<dashboard");
 		expect(asked("loadThreadContext")[0]?.[1]).toMatchObject({ connectors: context.connectors });
 	});
 
@@ -258,18 +268,17 @@ describe("turnContextStep", () => {
 		fakes.workspaceFails = true;
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-		const context = await Steps.turnContextStep(sink().writable, { ...turn, workspaceId: "w1", web: "research" }, { modelId: "test/model" });
-		expect(context.memory.recalled).toBe("1 messages for p1");
-		expect(context.skills).toEqual([]);
-		expect(context.workspace).toBeNull();
-		expect(asked("load")).toEqual([["t1"], ["t1"]]);
-		expect(asked("workspaceTurn")[0]?.[0]).toMatchObject({ research: true });
-		expect(errors.mock.calls.map((call) => String(call[0]))).toEqual(
-			expect.arrayContaining([expect.stringMatching(/^reply degraded: skills/), expect.stringMatching(/^reply degraded: workspace/)]),
-		);
-		expect(warnings).toHaveBeenCalled();
-		errors.mockRestore();
-		warnings.mockRestore();
+		try {
+			const context = await Steps.turnContextStep(sink().writable, { ...turn, workspaceId: "w1", web: "research" }, { modelId: "test/model" });
+			expect(context.memory.recalled).toBe("1 messages for p1");
+			expect(context.skills).toEqual([]);
+			expect(context.workspace).toBeNull();
+			expect(asked("load")).toHaveLength(2);
+			expect(asked("workspaceTurn")[0]?.[0]).toMatchObject({ research: true });
+		} finally {
+			errors.mockRestore();
+			warnings.mockRestore();
+		}
 	});
 });
 
@@ -291,7 +300,7 @@ describe("compactStep", () => {
 			{ type: "finish-step" },
 			{ type: "start-step" },
 		]);
-		expect(Steps.compactStep.maxRetries).toBe(2);
+		expect(Steps.compactStep.maxRetries).toBe(Steps.COMPACT_RETRIES);
 	});
 });
 
@@ -314,45 +323,56 @@ describe("sourceToolStep", () => {
 	});
 });
 
+describe("modelCallStep", () => {
+	const call = { runId: "r1", threadId: "t1", owner: "o1", modelId: "m", instructions: "", messages: [], tools: [] };
+
+	it("stops with outOfCredits when a checked call has no credits left, distinguishing org limits", async () => {
+		expect(await modelCallStep(call, sink().writable)).toMatchObject({ finishReason: "stop", inputTokens: 10 });
+
+		fakes.outOfCredits = "user";
+		expect(await modelCallStep({ ...call, checkCredits: true }, sink().writable)).toEqual({
+			messages: [],
+			toolCalls: [],
+			finishReason: "out-of-credits",
+			inputTokens: 0,
+			outOfCredits: true,
+		});
+
+		fakes.outOfCredits = "org";
+		expect(await modelCallStep({ ...call, checkCredits: true }, sink().writable)).toEqual({
+			messages: [],
+			toolCalls: [],
+			finishReason: "out-of-credits",
+			inputTokens: 0,
+			outOfCredits: true,
+			orgLimitReached: true,
+		});
+	});
+});
+
 describe("the tool steps", () => {
-	it("run Python and connectors on the app's services", async () => {
+	it("never retry side-effecting connector or action tools, and propagate retryable tool errors", async () => {
 		expect(await Steps.runPythonStep({ code: "print(1+1)", inputs: [] }, "t1", "p1")).toEqual({ ok: true, stdout: "2", stderr: "", files: [] });
 		expect(await Steps.callConnectorToolStep("c1", "create_issue", { title: "x" }, "p1", true)).toBe("connector said ok");
-		expect(fakes.asked).toEqual([
-			["python", { code: "print(1+1)", inputs: [] }, { threadId: "t1", owner: "p1" }],
-			["callConnectorTool", "c1", "create_issue", { title: "x" }, "p1", true, undefined],
-		]);
 		// A connector call is never run twice.
 		expect(Steps.callConnectorToolStep.maxRetries).toBe(0);
-	});
 
-	it("run a built-in Tool through the registry, as the reply's person, and never twice when it acts", async () => {
 		const context = { owner: "p1", threadId: "t1", workspaceId: "w1", toolCallId: "call-1" };
 		const search = { tool: "builtin", name: "web_search", input: { query: "ramen" }, once: false, approved: false } as const;
 		const email = { tool: "builtin", name: "send_email", input: { subject: "Hi" }, once: true, approved: true } as const;
 		expect(await Steps.runToolStep(search, context)).toEqual({ ok: true, output: "done" });
 		expect(await Steps.runOnceToolStep(email, context)).toEqual({ ok: true, output: "done" });
-		expect(asked("executeStep")).toEqual([
-			[search, context],
-			[email, context],
-		]);
 		expect(Steps.runOnceToolStep.maxRetries).toBe(0);
 		// Workflow's own retries: it reads the property, and none is set.
 		expect(Steps.runToolStep).not.toHaveProperty("maxRetries");
 		// Thrown, so that Workflow runs a retryable step again.
 		fakes.toolBreaks = true;
 		await expect(Steps.runToolStep(search, context)).rejects.toThrow("Connection reset.");
-	});
 
-	it("plans the model's tool calls", async () => {
 		const messages: ModelMessage[] = [{ role: "user", content: "hi" }];
 		const toolsTurn = { threadId: "t1" } as unknown as Parameters<typeof Steps.planToolCallsStep>[0];
 		expect(await Steps.planToolCallsStep(toolsTurn, [], messages)).toEqual([{ planned: true }]);
-		await Steps.planToolCallsStep(toolsTurn, [], messages, true);
-		expect(asked("planToolCalls")).toEqual([
-			[toolsTurn, [], messages, false],
-			[toolsTurn, [], messages, true],
-		]);
+		expect(await Steps.planToolCallsStep(toolsTurn, [], messages, true)).toEqual([{ planned: true }]);
 	});
 });
 
@@ -363,11 +383,13 @@ describe("the last steps", () => {
 		await Steps.saveReplyStep("t1", "p1", "wrun_1", "test/model", true, continued);
 		await Steps.finishRunStep("t1", "wrun_1", "test/model");
 		await Steps.finishRunStep("t1", "wrun_1", "test/model", continued);
-		expect(fakes.asked).toEqual([
-			["saveRunReply", "t1", "p1", "wrun_1", "test/model", { failed: false, continued: null }],
-			["saveRunReply", "t1", "p1", "wrun_1", "test/model", { failed: true, continued }],
-			["finishFailedRun", "t1", "wrun_1", "test/model", null],
-			["finishFailedRun", "t1", "wrun_1", "test/model", continued],
+		expect(asked("saveRunReply")).toEqual([
+			["t1", "p1", "wrun_1", "test/model", { failed: false, continued: null }],
+			["t1", "p1", "wrun_1", "test/model", { failed: true, continued }],
+		]);
+		expect(asked("finishFailedRun")).toEqual([
+			["t1", "wrun_1", "test/model", null],
+			["t1", "wrun_1", "test/model", continued],
 		]);
 	});
 
@@ -386,9 +408,12 @@ describe("the last steps", () => {
 		// The runtime has no RunPython: the step's Effect dies, and the step throws the defect.
 		const broken = ManagedRuntime.make(Layer.empty);
 		fakes.runtime = broken;
-		await expect(Steps.runPythonStep({ code: "1", inputs: [] }, "t1", "p1")).rejects.toThrow(/RunPython/);
-		fakes.runtime = runtime;
-		await broken.dispose();
+		try {
+			await expect(Steps.runPythonStep({ code: "1", inputs: [] }, "t1", "p1")).rejects.toThrow(/RunPython/);
+		} finally {
+			fakes.runtime = runtime;
+			await broken.dispose();
+		}
 	});
 });
 

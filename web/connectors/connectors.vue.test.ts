@@ -2,6 +2,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reactive, ref, type Slots, type VNode } from "vue";
+import { brandName } from "../brand";
 import { settings } from "../settings/state";
 import { toast } from "../toasts";
 import { confirmRemove, signInAgain } from "./actions";
@@ -247,7 +248,7 @@ describe("ConnectorPage", () => {
 		expect(wrapper.text()).toContain("mcp.linear.app · Signed in · Tools checked");
 		expect(wrapper.text()).toContain("1 always allowed · 1 ask first · 0 off");
 		expect(wrapper.text()).toContain("Linear MCP");
-		expect(wrapper.text()).toContain("OAuth. Ponder registered itself with Linear.");
+		expect(wrapper.text()).toContain(`OAuth. ${brandName.value} registered itself with Linear.`);
 		expect(wrapper.text()).not.toContain("Never");
 		expect(wrapper.find('[data-stub="Alert"]').exists()).toBe(false);
 		expect(fieldInput(wrapper, "TextInput", "Search tools").exists()).toBe(false);
@@ -376,7 +377,7 @@ describe("ConnectorPage", () => {
 		);
 		const wrapper = mountPage(makeConnector({ tools }));
 		expect(wrapper.findAllComponents(ToolRuleRow)).toHaveLength(9);
-		expect(wrapper.find('[data-stub="TextInput"][data-label="Search tools"] .lucide-search').exists()).toBe(true);
+		expect(fieldInput(wrapper, "TextInput", "Search tools").exists()).toBe(true);
 
 		await setField(wrapper, "TextInput", "Search tools", "  INVOICE ");
 		expect(wrapper.findAllComponents(ToolRuleRow)).toHaveLength(1);
@@ -396,10 +397,9 @@ describe("ConnectorPage", () => {
 		const dialog = wrapper.find('[data-stub="Dialog"]');
 		expect(dialog.attributes("data-title")).toBe("New API key for Linear");
 		expect(fieldInput(dialog, "TextInput", "Header").element.disabled).toBe(true);
+		expect(fieldValue(dialog, "TextInput", "Header")).toBe("Authorization");
 		expect(button(dialog, "Save").attributes("disabled")).toBeDefined();
 
-		wrapper.findComponent(HeadersInput).vm.$emit("update:modelValue", [{ name: "Authorization", value: "" }]);
-		await flushPromises();
 		await setField(dialog, "Password", "Value of Authorization", "sk-new");
 		expect(button(wrapper.find('[data-stub="Dialog"]'), "Save").attributes("disabled")).toBeUndefined();
 		vi.mocked(changeConnector).mockResolvedValueOnce(connector);
@@ -475,7 +475,7 @@ describe("ConnectorPage", () => {
 			}),
 		);
 		expect(withSkills.text()).toContain("Skills");
-		expect(withSkills.text()).toContain("Guidance Ponder loads automatically when a chat needs it.");
+		expect(withSkills.text()).toContain(`Guidance ${brandName.value} loads automatically when a chat needs it.`);
 		expect(withSkills.text()).toContain("Brief");
 		expect(withSkills.text()).toContain("Ask clarifying questions first.");
 		expect(withSkills.text()).toContain("Design tokens");
@@ -557,13 +557,13 @@ describe("ConnectorRow", () => {
 
 		const broken = makeConnector({ status: "error", lastError: "Bad gateway" });
 		const brokenRow = mountRow(broken);
-		expect(brokenRow.find(".text-ink-red-6").text()).toBe("Bad gateway · mcp.linear.app");
+		expect(brokenRow.text()).toContain("Bad gateway · mcp.linear.app");
 		await click(brokenRow, '[data-stub="Button"][data-label="Fix"]');
 		expect(settings.connector).toBe(broken.id);
 
 		const signedOut = makeConnector({ status: "needs_sign_in" });
 		const signedOutRow = mountRow(signedOut);
-		expect(signedOutRow.find(".text-ink-amber-6").text()).toBe("Sign-in ended · mcp.linear.app");
+		expect(signedOutRow.text()).toContain("Sign-in ended · mcp.linear.app");
 		await click(signedOutRow, '[data-stub="Button"][data-label="Sign in again"]');
 		expect(signInAgain).toHaveBeenCalledWith(signedOut);
 	});
@@ -621,7 +621,7 @@ describe("ToolRuleRow", () => {
 		const wrapper = mountRow(connector, makeTool({ title: "Find issues", readOnly: true, rule: "off" }));
 		expect(wrapper.text()).toContain("Find issues");
 		expect(wrapper.find('[data-stub="Badge"]').attributes("data-label")).toBe("Read-only");
-		expect(wrapper.find(".text-ink-gray-5").attributes("title")).toBe("Find issues (create_issue)");
+		expect(wrapper.find('[title="Find issues (create_issue)"]').exists()).toBe(true);
 		expect(wrapper.find("p").text()).toBe("Creates an issue.");
 
 		const bare = mountRow(connector, makeTool({ description: null }));
@@ -634,11 +634,12 @@ describe("ToolRuleRow", () => {
 		const connector = makeConnector();
 		const tool = reactive(makeTool({ rule: "ask" }));
 		const wrapper = mountRow(connector, tool);
+		const ruleLabel = `When ${brandName.value} uses Create issue`;
 		vi.mocked(changeConnector).mockResolvedValueOnce(connector);
-		await setField(wrapper, "Select", "When Ponder uses Create issue", "allow");
+		await setField(wrapper, "Select", ruleLabel, "allow");
 		expect(changeConnector).toHaveBeenCalledWith(connector.id, { rules: { create_issue: "allow" } });
 		expect(tool.rule).toBe("allow");
-		expect(fieldValue(wrapper, "Select", "When Ponder uses Create issue")).toBe("allow");
+		expect(fieldValue(wrapper, "Select", ruleLabel)).toBe("allow");
 	});
 
 	it("goes back to the saved rule when the newest change fails", async () => {
@@ -646,7 +647,7 @@ describe("ToolRuleRow", () => {
 		const tool = reactive(makeTool({ rule: "ask" }));
 		const wrapper = mountRow(connector, tool);
 		vi.mocked(changeConnector).mockRejectedValueOnce(new Error("Rule not saved"));
-		await setField(wrapper, "Select", "When Ponder uses Create issue", "off");
+		await setField(wrapper, "Select", `When ${brandName.value} uses Create issue`, "off");
 		expect(tool.rule).toBe("ask");
 		expect(toast.error).toHaveBeenLastCalledWith("Rule not saved");
 	});
@@ -655,11 +656,12 @@ describe("ToolRuleRow", () => {
 		const connector = makeConnector();
 		const tool = reactive(makeTool({ rule: "ask" }));
 		const wrapper = mountRow(connector, tool);
+		const ruleLabel = `When ${brandName.value} uses Create issue`;
 		const first = deferred<Connector>();
 		const second = deferred<Connector>();
 		vi.mocked(changeConnector).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-		await setField(wrapper, "Select", "When Ponder uses Create issue", "allow");
-		await setField(wrapper, "Select", "When Ponder uses Create issue", "off");
+		await setField(wrapper, "Select", ruleLabel, "allow");
+		await setField(wrapper, "Select", ruleLabel, "off");
 		expect(tool.rule).toBe("off");
 
 		// The older change fails: the newer one is still on its way, so the rule stays.
@@ -677,8 +679,8 @@ describe("ToolRuleRow", () => {
 		const third = deferred<Connector>();
 		const fourth = deferred<Connector>();
 		vi.mocked(changeConnector).mockReturnValueOnce(third.promise).mockReturnValueOnce(fourth.promise);
-		await setField(wrapper, "Select", "When Ponder uses Create issue", "allow");
-		await setField(wrapper, "Select", "When Ponder uses Create issue", "off");
+		await setField(wrapper, "Select", ruleLabel, "allow");
+		await setField(wrapper, "Select", ruleLabel, "off");
 		third.resolve(connector);
 		await flushPromises();
 		fourth.reject(new Error("Down"));
@@ -745,7 +747,7 @@ describe("ConnectorsPanel", () => {
 		connectors.value = [makeConnector(), makeConnector({ name: "Notion" })];
 		const wrapper = mount(ConnectorsPanel);
 		expect(wrapper.findAllComponents(ConnectorRow)).toHaveLength(2);
-		expect(wrapper.text()).toContain("Ponder asks you before it uses a tool that changes something.");
+		expect(wrapper.text()).toContain(`${brandName.value} asks you before it uses a tool that changes something.`);
 		const dialog = wrapper.findComponent(AddConnectorDialog);
 		expect(dialog.props("open")).toBe(false);
 		await click(wrapper, '[data-stub="Button"][data-label="Add connector"]');
@@ -804,7 +806,6 @@ describe("AddConnectorDialog", () => {
 		await flushPromises();
 		expect(probeServer).toHaveBeenCalledWith("https://mcp.linear.app/mcp");
 		expect(wrapper.text()).toContain("No sign-in needed.");
-		expect(wrapper.find(".lucide-circle-check").exists()).toBe(true);
 		expect(nameValue(wrapper)).toBe("Linear MCP");
 		expect(button(wrapper, "Add").attributes("disabled")).toBeUndefined();
 	});
@@ -832,7 +833,6 @@ describe("AddConnectorDialog", () => {
 		const wrapper = await mountDialog();
 		await typeUrl(wrapper, "https://bad.example.com", { ok: false, message: "No MCP server answered." });
 		expect(wrapper.text()).toContain("No MCP server answered.");
-		expect(wrapper.find(".lucide-circle-alert").exists()).toBe(true);
 		expect(button(wrapper, "Add").attributes("disabled")).toBeDefined();
 
 		vi.mocked(probeServer).mockRejectedValueOnce(new Error("Network error"));
@@ -882,7 +882,6 @@ describe("AddConnectorDialog", () => {
 		const wrapper = await mountDialog();
 		await click(wrapper, '[data-stub="Button"][data-label="Advanced"]');
 		await typeUrl(wrapper, "https://keyed.example.com/mcp", found({ auth: "headers", message: "Needs an API key." }));
-		expect(wrapper.find(".lucide-key-round").exists()).toBe(true);
 		expect(wrapper.text()).toContain("API key");
 		expect(wrapper.text()).not.toContain("Your own OAuth app");
 		expect(wrapper.text()).not.toContain("Sent with every request to this server.");
@@ -922,7 +921,7 @@ describe("AddConnectorDialog", () => {
 		const connector = makeConnector({ tools: [makeTool({ rule: "allow" }), makeTool({ name: "b", rule: "allow" })] });
 		vi.mocked(addConnector).mockResolvedValueOnce({ connector });
 		await submit(wrapper);
-		expect(wrapper.text()).toContain("2 tools. They only read, so Ponder uses them without asking.");
+		expect(wrapper.text()).toContain(`2 tools. They only read, so ${brandName.value} uses them without asking.`);
 		await click(wrapper, '[data-stub="Button"][data-label="Review tools"]');
 		expect(settings.connector).toBe(connector.id);
 		expect(wrapper.props("open")).toBe(false);
@@ -933,7 +932,7 @@ describe("AddConnectorDialog", () => {
 		await typeUrl(wrapper, "https://mcp.linear.app/mcp", found());
 		vi.mocked(addConnector).mockResolvedValueOnce({ connector: makeConnector() });
 		await submit(wrapper);
-		expect(wrapper.text()).toContain("2 tools. Ponder uses the 1 that only read, and asks you before it uses the other 1.");
+		expect(wrapper.text()).toContain(`2 tools. ${brandName.value} uses the 1 that only read, and asks you before it uses the other 1.`);
 		await click(wrapper, '[data-stub="Button"][data-label="Done"]');
 		expect(wrapper.props("open")).toBe(false);
 	});
@@ -952,7 +951,6 @@ describe("AddConnectorDialog", () => {
 	it("signs in with OAuth in a popup, with the person's own app", async () => {
 		const wrapper = await mountDialog();
 		await typeUrl(wrapper, "https://mcp.github.com/mcp", found({ auth: "oauth", transport: "sse", message: "Sign in with GitHub." }));
-		expect(wrapper.find(".lucide-log-in").exists()).toBe(true);
 		expect(button(wrapper, "Connect").exists()).toBe(true);
 		await click(wrapper, '[data-stub="Button"][data-label="Advanced"]');
 		expect(wrapper.text()).toContain("Your own OAuth app");

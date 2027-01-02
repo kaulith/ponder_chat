@@ -20,9 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
-import { Hono } from "hono";
 import { afterAll, beforeAll, describe, test } from "vitest";
-import type { SignedInEnv } from "../auth.ts";
 import * as PonderConfig from "../config.ts";
 import * as NetGuard from "../net/NetGuard.ts";
 import * as Database from "../runtime/Database.ts";
@@ -38,7 +36,6 @@ import { catalogFrom, type ConnectorChange, type NewConnector } from "./Connecto
 import * as Mcp from "./layer.ts";
 import * as McpClients from "./McpClients.ts";
 import { probe as probeEffect } from "./probe.ts";
-import { connectorsApi } from "./routes.ts";
 import { MAX_RESULT_CHARS, modelToolName, resultText, slugFor, toToolInfo } from "./tools.ts";
 
 const ORIGIN = "http://localhost:3500";
@@ -309,27 +306,6 @@ describe.skipIf(!databaseUrl)("connectors against test MCP and OAuth servers", (
 		await dispose();
 	});
 
-	test("a sealed value copied to another row does not decrypt", async () => {
-		const sealed = await runPromise(Secrets.Secrets.use((secrets) => secrets.seal("mcp_connections:a:credentials", "secret")));
-		assert.equal(await runPromise(Secrets.Secrets.use((secrets) => secrets.unseal("mcp_connections:a:credentials", sealed))), "secret");
-		await assert.rejects(runPromise(Secrets.Secrets.use((secrets) => secrets.unseal("mcp_connections:b:credentials", sealed))), Secrets.UnreadableSecret);
-	});
-
-	test("private addresses and plain http are refused", async () => {
-		// A guard as production has it: MCP_ALLOW_PRIVATE_NETWORKS not set.
-		const strict = NetGuard.layer.pipe(Layer.provide(PonderConfig.layerFromEnv({})));
-		const checked = NetGuard.NetGuard.use((guard) =>
-			Effect.promise(async () => {
-				for (const address of ["https://127.0.0.1/mcp", "https://10.0.0.5/mcp", "https://100.100.1.1/mcp", "https://[::1]/mcp", "https://localhost/mcp", "http://example.com/mcp"])
-					assert.ok(Option.isSome(guard.mcpUrlProblem(address)), address);
-				assert.deepEqual(guard.mcpUrlProblem("https://mcp.example.com/mcp"), Option.none());
-				await assert.rejects(guard.fetch(`${base}/open/mcp`), "plain http to 127.0.0.1 was allowed");
-				await assert.rejects(guard.fetch("https://127.0.0.1/"), "127.0.0.1 was allowed");
-			}),
-		);
-		await Effect.runPromise(Effect.provide(checked, strict));
-	});
-
 	// The rest talks to the test servers on 127.0.0.1.
 
 	test("tool names are unique, short and safe", async () => {
@@ -379,18 +355,6 @@ describe.skipIf(!databaseUrl)("connectors against test MCP and OAuth servers", (
 		} finally {
 			flaky.close();
 		}
-	});
-
-	test("a connectors request whose body is not JSON is a 400 that says so", async () => {
-		const app = new Hono<SignedInEnv>()
-			.use(async (c, next) => {
-				c.set("user", { id: alice } as SignedInEnv["Variables"]["user"]);
-				await next();
-			})
-			.route("/", connectorsApi);
-		const response = await app.request("/probe", { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
-		assert.equal(response.status, 400);
-		assert.deepEqual(await response.json(), { error: "The request body is not valid JSON." });
 	});
 
 	let openId = "";

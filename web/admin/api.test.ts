@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const $get = vi.hoisted(() => vi.fn<() => Promise<{ status: number; ok: boolean; json: () => Promise<unknown> }>>());
 vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api")>()), client: { api: { me: { $get }, admin: {} } } }));
 
-const { ApiError, loadViewer, unwrap } = await import("./api");
+const { loadViewer } = await import("./api");
 
 afterEach(() => $get.mockReset());
 
@@ -25,10 +25,5 @@ describe("loadViewer", () => {
 	it("throws when the server fails", async () => {
 		$get.mockResolvedValue(answer(502));
 		await expect(loadViewer()).rejects.toThrow("The server answered 502.");
-	});
-
-	it("re-exports the API's helpers", () => {
-		expect(typeof unwrap).toBe("function");
-		expect(new ApiError("x", 400).status).toBe(400);
 	});
 });

@@ -6,7 +6,7 @@
  * in a schema of its own: a repair reads the whole table.
  */
 import * as PgClient from "@effect/sql-pg/PgClient";
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import type { OpenRouterProvider } from "@openrouter/ai-sdk-provider";
 import { MockEmbeddingModelV4 } from "ai/test";
 import * as Effect from "effect/Effect";
@@ -66,7 +66,8 @@ const storeOf = (model: string) =>
 	});
 
 /** Keeps what the person said as a fact. */
-const extract: Extractor = ({ turn }) => Effect.succeed({ summary: "Saved", operations: [{ op: "add", kind: "fact", text: turn.user, quote: turn.user, reason: "said" }], model: "fake" });
+const extract: Extractor = ({ turn }) =>
+	Effect.succeed({ summary: "Saved", operations: [{ op: "add", kind: "fact", text: turn.user, quote: turn.user, reason: "said" }], model: "fake" });
 const scope = { threadId: "t1", userId: `test-${run}-cook` };
 
 /** The `memory-embed` rows in runs: one for each embedding call. */
@@ -93,6 +94,15 @@ const vectorRows = Effect.gen(function* () {
 });
 
 describe.skipIf(!base)("the memory index after a change of embedding model", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql.unsafe(`drop schema if exists ${schema} cascade`);
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		it.effect("sets up a schema of its own, with two memories made by model A", () =>
 			Effect.gen(function* () {
@@ -121,7 +131,10 @@ describe.skipIf(!base)("the memory index after a change of embedding model", () 
 				assert.deepStrictEqual(yield* countsOf(index), { current: 0, outdated: 2 });
 				// The store falls back to Postgres's words meanwhile.
 				const meanwhile = yield* store.recall(scope, "marathon");
-				assert.deepStrictEqual(meanwhile.fragments?.map((fragment) => fragment.text), ["I run a marathon in March"]);
+				assert.deepStrictEqual(
+					meanwhile.fragments?.map((fragment) => fragment.text),
+					["I run a marathon in March"],
+				);
 
 				// A memory saved meanwhile is model B's: the table holds both widths, and search still works.
 				yield* store.save(scope, { user: "I write Python code", assistant: "Ok." });
@@ -144,7 +157,10 @@ describe.skipIf(!base)("the memory index after a change of embedding model", () 
 				assert.strictEqual(yield* embedCalls, before + 1);
 
 				const found = yield* store.recall(scope, "what should I eat for dinner?");
-				assert.deepStrictEqual(found.fragments?.map((fragment) => fragment.text), ["I cook vegetarian food"]);
+				assert.deepStrictEqual(
+					found.fragments?.map((fragment) => fragment.text),
+					["I cook vegetarian food"],
+				);
 				// In step now: nothing to rebuild, and nothing embedded.
 				const settled = yield* embedCalls;
 				yield* store.syncIndex;
@@ -224,13 +240,6 @@ describe.skipIf(!base)("the memory index after a change of embedding model", () 
 				const settled = yield* embedCalls;
 				yield* store.syncIndex;
 				assert.strictEqual(yield* embedCalls, settled);
-			}),
-		);
-
-		it.effect("cleans up", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql.unsafe(`drop schema if exists ${schema} cascade`);
 			}),
 		);
 	});

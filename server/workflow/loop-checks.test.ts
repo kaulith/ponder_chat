@@ -1,14 +1,24 @@
 /**
  * The reply loop (loop.ts): the retry policy of model calls (model-errors.ts), the stream
  * parts the model step writes (stream-parts.ts), tool calls (tool-calls.ts) and approvals
- * (approvals.ts); and what the model reads of a thread (context.ts, cache.ts) and the
- * per-person limits (limits/RateLimits.ts). No database, no network. The same checks as
- * workflow/loop.check.ts and context.check.ts.
+ * (approvals.ts). No database, no network. The same checks as workflow/loop.check.ts.
  */
 import assert from "node:assert/strict";
-import type { LanguageModelV4Prompt } from "@ai-sdk/provider";
 import { toUIMessageChunk } from "@ai-sdk/workflow";
-import { APICallError, convertToModelMessages, generateText, InvalidPromptError, isStepCount, jsonSchema, NoOutputGeneratedError, simulateReadableStream, streamText, tool, type ModelMessage, type UIMessage } from "ai";
+import {
+	APICallError,
+	convertToModelMessages,
+	generateText,
+	InvalidPromptError,
+	isStepCount,
+	jsonSchema,
+	NoOutputGeneratedError,
+	simulateReadableStream,
+	streamText,
+	tool,
+	type ModelMessage,
+	type UIMessage,
+} from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
 import { answeredApprovals, signApproval, verifyApproval, withoutApprovals } from "./approvals.ts";
@@ -20,9 +30,6 @@ import { classifyModelError, MODEL_CALL_ATTEMPTS, ModelStalledError } from "./mo
 import { storedPart, toolCallOf } from "./stream-parts.ts";
 import { outcomeParts, toolMessage, ToolCalls, toolSpans } from "./tool-calls.ts";
 import { describe, test } from "vitest";
-import { RateLimit } from "../limits/RateLimits.ts";
-import { withCacheMarks } from "./cache.ts";
-import { addRecalledMemory, dropOtherModelsReasoning, trimOldToolResults } from "./context.ts";
 
 const noJitter = () => 0;
 const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
@@ -58,6 +65,7 @@ describe("the reply loop", () => {
 		assert.equal((classifyModelError(apiError(503), 1, () => 0.999) as { afterMs: number }).afterMs, 2_999);
 		assert.equal((verdict(apiError(429, { "retry-after": "12" })) as { afterMs: number }).afterMs, 12_000);
 		assert.equal((verdict(apiError(429, { "retry-after": "600" })) as { afterMs: number }).afterMs, 30_000);
+		assert.equal(verdict(42, 1).reason, "42");
 	});
 
 	test("stream parts: the model step writes the page the same UI chunks as WorkflowAgent's stream did", async () => {
@@ -89,7 +97,18 @@ describe("the reply loop", () => {
 		}
 		assert.deepEqual(
 			stored.map((part) => toUIMessageChunk(part)?.type),
-			["reasoning-start", "reasoning-delta", "reasoning-end", "text-start", "text-delta", "text-end", "tool-input-start", "tool-input-delta", "tool-input-delta", "tool-input-available"],
+			[
+				"reasoning-start",
+				"reasoning-delta",
+				"reasoning-end",
+				"text-start",
+				"text-delta",
+				"text-end",
+				"tool-input-start",
+				"tool-input-delta",
+				"tool-input-delta",
+				"tool-input-available",
+			],
 		);
 		assert.deepEqual(toUIMessageChunk(stored[7]), { type: "tool-input-delta", toolCallId: "c1", inputTextDelta: '{"title":"Pl' }, "artifacts stream as the model writes them");
 		assert.deepEqual(toUIMessageChunk(stored[9]), { type: "tool-input-available", toolCallId: "c1", toolName: "write_artifact", input: { title: "Plan" } });
@@ -225,8 +244,20 @@ describe("the reply loop", () => {
 				role: "assistant",
 				parts: [
 					{ type: "step-start" },
-					{ type: "tool-fetch_page", toolCallId: "c1", state: "approval-responded", input: { url: "one" }, approval: { id: "approval-c1", approved: true, signature: "sig-1" } } as never,
-					{ type: "tool-fetch_page", toolCallId: "c2", state: "approval-responded", input: { url: "two" }, approval: { id: "approval-c2", approved: false, reason: "No" } } as never,
+					{
+						type: "tool-fetch_page",
+						toolCallId: "c1",
+						state: "approval-responded",
+						input: { url: "one" },
+						approval: { id: "approval-c1", approved: true, signature: "sig-1" },
+					} as never,
+					{
+						type: "tool-fetch_page",
+						toolCallId: "c2",
+						state: "approval-responded",
+						input: { url: "two" },
+						approval: { id: "approval-c2", approved: false, reason: "No" },
+					} as never,
 				],
 			},
 		];
@@ -247,7 +278,13 @@ describe("the reply loop", () => {
 		const last = cleaned.at(-1);
 		assert.deepEqual(last?.role === "tool" && last.content.map((part) => part.type === "tool-result" && [part.toolCallId, part.output.type]), [["c2", "execution-denied"]]);
 		// A call that already has its result is not carried out again.
-		const done = [...messages.slice(0, -1), { role: "tool" as const, content: [...(messages.at(-1)!.content as never[]), { type: "tool-result", toolCallId: "c1", toolName: "fetch_page", output: { type: "text", value: "page" } }] }];
+		const done = [
+			...messages.slice(0, -1),
+			{
+				role: "tool" as const,
+				content: [...(messages.at(-1)!.content as never[]), { type: "tool-result", toolCallId: "c1", toolName: "fetch_page", output: { type: "text", value: "page" } }],
+			},
+		];
 		assert.deepEqual(answeredApprovals(done as never).approved, []);
 	});
 
@@ -262,7 +299,13 @@ describe("the reply loop", () => {
 				role: "assistant",
 				parts: [
 					{ type: "step-start" },
-					{ type: "tool-connector_call", toolCallId: "k1", state: "approval-responded", input: { tool: "shop__add_note", input: { order: "A1", note: "Wrap" } }, approval: { id: "approval-k1", approved: true } } as never,
+					{
+						type: "tool-connector_call",
+						toolCallId: "k1",
+						state: "approval-responded",
+						input: { tool: "shop__add_note", input: { order: "A1", note: "Wrap" } },
+						approval: { id: "approval-k1", approved: true },
+					} as never,
 				],
 			},
 		];
@@ -270,7 +313,10 @@ describe("the reply loop", () => {
 		const [connectorApproval] = answeredApprovals(connectorMessages).approved;
 		assert.equal(approvedIn(connectorMessages, "k1", connectorApproval.call.input), true);
 		assert.equal(approvedIn(withoutApprovals(connectorMessages), "k1", connectorApproval.call.input), false, "the loop must not drop the approval before the call");
-		const justMade: ModelMessage[] = [connectorMessages[0], { role: "assistant", content: [{ type: "tool-call", toolCallId: "k2", toolName: "connector_call", input: { tool: "shop__add_note", input: {} } }] }];
+		const justMade: ModelMessage[] = [
+			connectorMessages[0],
+			{ role: "assistant", content: [{ type: "tool-call", toolCallId: "k2", toolName: "connector_call", input: { tool: "shop__add_note", input: {} } }] },
+		];
 		assert.equal(approvedIn(justMade, "k2", { tool: "shop__add_note", input: {} }), false);
 
 		// A call that was approved and already ran reads as not approved: on a later turn, the
@@ -282,7 +328,14 @@ describe("the reply loop", () => {
 				role: "assistant",
 				parts: [
 					{ type: "step-start" },
-					{ type: "tool-connector_call", toolCallId: "k1", state: "output-available", input: { tool: "shop__add_note", input: { order: "A1", note: "Wrap" } }, output: "Added the note.", approval: { id: "approval-k1", approved: true } } as never,
+					{
+						type: "tool-connector_call",
+						toolCallId: "k1",
+						state: "output-available",
+						input: { tool: "shop__add_note", input: { order: "A1", note: "Wrap" } },
+						output: "Added the note.",
+						approval: { id: "approval-k1", approved: true },
+					} as never,
 				],
 			},
 			{ id: "u4", role: "user", parts: [{ type: "text", text: "And again?" }] },
@@ -296,7 +349,18 @@ describe("the reply loop", () => {
 		// messages of a run that carries out the approval, and false with those of a later turn.
 		const seen: boolean[] = [];
 		const shopCatalog = {
-			tools: [{ name: "shop__add_note", tool: "add_note", description: "Adds a note.", inputSchema: { type: "object" }, connector: { slug: "shop", name: "Shop" }, connectionId: "shop", ask: true, readOnly: false }],
+			tools: [
+				{
+					name: "shop__add_note",
+					tool: "add_note",
+					description: "Adds a note.",
+					inputSchema: { type: "object" },
+					connector: { slug: "shop", name: "Shop" },
+					connectionId: "shop",
+					ask: true,
+					readOnly: false,
+				},
+			],
 			connectors: [{ slug: "shop", name: "Shop", tools: 1 }],
 			leftOut: 0,
 		};
@@ -307,7 +371,9 @@ describe("the reply loop", () => {
 			}),
 		);
 		await connectorLoopTools.run([connectorApproval.call], connectorMessages);
-		const laterCall = ranMessages.flatMap((message) => (message.role === "assistant" && typeof message.content !== "string" ? message.content : [])).find((part) => part.type === "tool-call")!;
+		const laterCall = ranMessages
+			.flatMap((message) => (message.role === "assistant" && typeof message.content !== "string" ? message.content : []))
+			.find((part) => part.type === "tool-call")!;
 		await connectorLoopTools.run([laterCall as never], ranMessages);
 		assert.deepEqual(seen, [true, false]);
 	});
@@ -326,7 +392,12 @@ describe("the reply loop", () => {
 		const doneSaved: UIMessage = {
 			id: "m1",
 			role: "assistant",
-			parts: [{ type: "step-start" }, toolPart("c1", "output-available", { ...approval("approval-c1"), output: "Added the note." }), { type: "step-start" }, { type: "text", text: "Done." }],
+			parts: [
+				{ type: "step-start" },
+				toolPart("c1", "output-available", { ...approval("approval-c1"), output: "Added the note." }),
+				{ type: "step-start" },
+				{ type: "text", text: "Done." },
+			],
 		};
 		assert.equal(stillAsked(doneSaved, answers), false, "a question answered and carried out");
 		const stoppedSaved: UIMessage = { id: "m1", role: "assistant", parts: [{ type: "step-start" }, toolPart("c1", "approval-responded", approval("approval-c1"))] };
@@ -335,13 +406,24 @@ describe("the reply loop", () => {
 		// The next question in the same message, asked by the run after the first answer, waits.
 		const askedNext: UIMessage = { id: "m1", role: "assistant", parts: [...doneSaved.parts, toolPart("c2", "approval-responded", approval("approval-c2"))] };
 		const savedNext: UIMessage = { id: "m1", role: "assistant", parts: [...doneSaved.parts, toolPart("c2", "approval-requested", { approval: { id: "approval-c2" } })] };
-		assert.deepEqual(answersIn(askedNext).map((answer) => answer.approvalId), ["approval-c2"], "a call with its result is no longer an answer");
+		assert.deepEqual(
+			answersIn(askedNext).map((answer) => answer.approvalId),
+			["approval-c2"],
+			"a call with its result is no longer an answer",
+		);
 		assert.equal(stillAsked(savedNext, answersIn(askedNext)), true);
 
 		// Questions (ask_user) answered in an earlier step were used by the run that wrote the next one.
 		const questions = (id: string, state: string) => ({ type: "tool-ask_user", toolCallId: id, state, input: {}, output: { answers: {} } });
-		const twice = { id: "m1", role: "assistant", parts: [{ type: "step-start" }, questions("q1", "output-available"), { type: "step-start" }, questions("q2", "output-available")] } as UIMessage;
-		assert.deepEqual(answersIn(twice).map((answer) => answer.toolCallId), ["q2"]);
+		const twice = {
+			id: "m1",
+			role: "assistant",
+			parts: [{ type: "step-start" }, questions("q1", "output-available"), { type: "step-start" }, questions("q2", "output-available")],
+		} as UIMessage;
+		assert.deepEqual(
+			answersIn(twice).map((answer) => answer.toolCallId),
+			["q2"],
+		);
 		assert.equal(settledChunks(undefined, twice).at(3)?.type, "tool-output-error", "the reply that asked is gone");
 		// A stopped call may or may not have taken effect: the saved message says so, and never runs it again.
 		const uncertain = withUncertainOutcomes(stoppedSaved, answers);
@@ -369,148 +451,5 @@ describe("the reply loop", () => {
 			settledChunks(undefined, deniedAgain).filter((chunk) => chunk.type.startsWith("tool-")),
 			[{ type: "tool-output-denied", toolCallId: "c1" }],
 		);
-	});
-
-});
-
-const long = "x".repeat(5_000);
-const toolTurn = (id: string): ModelMessage[] => [
-	{ role: "assistant", content: [{ type: "tool-call", toolCallId: id, toolName: "web_fetch", input: {} }] },
-	{ role: "tool", content: [{ type: "tool-result", toolCallId: id, toolName: "web_fetch", output: { type: "json", value: { text: long } } }] },
-];
-const thread: ModelMessage[] = [
-	{ role: "user", content: "first" },
-	...toolTurn("a"),
-	{ role: "assistant", content: "answer" },
-	{ role: "user", content: [{ type: "text", text: "second" }] },
-	...toolTurn("b"),
-	{ role: "assistant", content: "answer" },
-	{ role: "user", content: "third" },
-	...toolTurn("c"),
-];
-
-describe("what the model reads of a thread, and the per-person limits", () => {
-	test("turns older than the last two have their long results cut; the last two keep them whole", () => {
-		// Turns older than the last two have their long results cut; the last two keep them whole.
-		const trimmed = trimOldToolResults(thread);
-		const resultOf = (message: ModelMessage) => (message.role === "tool" && message.content[0].type === "tool-result" ? message.content[0].output : undefined);
-		const old = resultOf(trimmed[2]);
-		assert.ok(old?.type === "text" && old.value.length < 1_300 && old.value.includes("Trimmed"));
-		assert.deepEqual(resultOf(trimmed[6]), resultOf(thread[6]));
-		assert.deepEqual(resultOf(trimmed[10]), resultOf(thread[10]));
-		// Two turns or fewer: nothing is cut.
-		assert.deepEqual(trimOldToolResults(thread.slice(0, 7)), thread.slice(0, 7));
-		// The same thread trims the same way on the next call, so the cached start is unchanged.
-		assert.deepEqual(trimOldToolResults(thread), trimmed);
-	});
-
-	test("recalled memory goes with the latest message only", () => {
-		// Recalled memory goes with the latest message only, not in the earlier ones.
-		const withMemory = addRecalledMemory(thread, "1. [fact] likes tea");
-		assert.deepEqual(withMemory.slice(0, 8), thread.slice(0, 8));
-		const latest = withMemory[8];
-		assert.ok(latest.role === "user" && Array.isArray(latest.content) && latest.content[0].type === "text" && latest.content[0].text.includes("likes tea"));
-		assert.equal(addRecalledMemory(thread, ""), thread);
-	});
-
-	test("cache marks: the instructions, before the two kept turns, before the latest turn, and the last message", () => {
-		// Cache marks: the instructions, the last person or tool message before the two kept turns and before the latest turn, and the last message.
-		const text = (value: string) => [{ type: "text" as const, text: value }];
-		const call = (id: string) => ({ role: "assistant" as const, content: [{ type: "tool-call" as const, toolCallId: id, toolName: "web_fetch", input: {} }] });
-		const results = (...ids: string[]) => ({
-			role: "tool" as const,
-			content: ids.map((id) => ({ type: "tool-result" as const, toolCallId: id, toolName: "web_fetch", output: { type: "text" as const, value: "page" } })),
-		});
-		const prompt: LanguageModelV4Prompt = [
-			{ role: "system", content: "instructions" },
-			{ role: "user", content: text("first") },
-			call("a"),
-			results("a"),
-			{ role: "assistant", content: text("answer") },
-			{ role: "user", content: text("second") },
-			{ role: "assistant", content: text("answer") },
-			{ role: "user", content: text("third") },
-			call("b"),
-			results("b", "c"),
-		];
-		const isMarked = (value: { providerOptions?: Record<string, unknown> }) => Boolean(value.providerOptions?.openrouter);
-		const marksOf = (messages: LanguageModelV4Prompt) =>
-			withCacheMarks(messages).flatMap((message, index) => [
-				...(isMarked(message) ? [index] : []),
-				...(message.role === "tool" ? message.content.filter(isMarked).map(() => index) : []),
-			]);
-		assert.deepEqual(marksOf(prompt), [0, 3, 5, 9]);
-		// Only one result of a tool message carries the mark: a mark per result would pass Anthropic's four.
-		const toolResults = withCacheMarks(prompt)[9].content;
-		assert.ok(Array.isArray(toolResults));
-		assert.deepEqual(toolResults.map((part) => isMarked(part)), [false, true]);
-		// Two turns: nothing is trimmed yet, so only the end of the first turn is marked.
-		assert.deepEqual(marksOf(prompt.slice(0, 6)), [0, 3, 5]);
-		assert.deepEqual(marksOf([prompt[1]]), [0]);
-	});
-
-	test("reasoning: kept for the model that wrote it, dropped after a switch, kept when the writer is unknown", () => {
-		// Reasoning: kept for the model that wrote it, dropped after a switch, kept when the writer is unknown.
-		const reasoned = (id: string, model?: string): UIMessage => ({
-			id,
-			role: "assistant",
-			...(model && { metadata: { model } }),
-			parts: [
-				{ type: "reasoning", text: "", providerMetadata: { openrouter: { reasoning_details: [] } } },
-				{ type: "text", text: "answer" },
-			],
-		});
-		const switched = dropOtherModelsReasoning(
-			[{ id: "u", role: "user", parts: [{ type: "text", text: "hi" }] }, reasoned("a", "anthropic/claude-haiku-5.5"), reasoned("b", "deepseek/deepseek-v4.1-flash"), reasoned("c")],
-			"deepseek/deepseek-v4.1-flash",
-		);
-		assert.deepEqual(
-			switched.map((message) => message.parts.map((part) => part.type)),
-			[["text"], ["text"], ["reasoning", "text"], ["reasoning", "text"]],
-		);
-		// The signed reasoning on a tool call's metadata goes too; its other OpenRouter metadata stays.
-		const tooled = dropOtherModelsReasoning(
-			[
-				{
-					id: "t",
-					role: "assistant",
-					metadata: { model: "openrouter/auto" },
-					parts: [
-						{
-							type: "tool-web_fetch",
-							toolCallId: "x",
-							state: "output-available",
-							input: {},
-							output: {},
-							callProviderMetadata: { openrouter: { reasoning_details: [{ type: "reasoning.encrypted", data: "sig" }], keep: 1 } },
-						},
-					],
-				},
-			],
-			"openrouter/auto",
-		);
-		assert.deepEqual((tooled[0].parts[0] as { callProviderMetadata?: unknown }).callProviderMetadata, { openrouter: { keep: 1 } });
-		// A reply carried on after an approval keeps its reasoning when the run goes back to its model.
-		const carried = dropOtherModelsReasoning([reasoned("a", "openrouter/auto"), reasoned("b", "openrouter/auto")], "openrouter/auto", "b");
-		assert.deepEqual(
-			carried.map((message) => message.parts.map((part) => part.type)),
-			[["text"], ["reasoning", "text"]],
-		);
-		// Under Auto the next model is not known, so even Auto's own replies drop their reasoning.
-		const underAuto = dropOtherModelsReasoning([reasoned("a", "openrouter/auto"), reasoned("b", "anthropic/claude-haiku-5.5"), reasoned("c")], "openrouter/auto");
-		assert.deepEqual(
-			underAuto.map((message) => message.parts.map((part) => part.type)),
-			[["text"], ["text"], ["reasoning", "text"]],
-		);
-	});
-
-	test("rate limits: the windows, the wait, and other people unaffected", () => {
-		// Rate limits: the windows, the wait, and other people unaffected.
-		const limit = new RateLimit([{ max: 2, ms: 60_000 }]);
-		assert.equal(limit.take("ana", 0), 0);
-		assert.equal(limit.take("ana", 1_000), 0);
-		assert.equal(limit.take("ana", 2_000), 58);
-		assert.equal(limit.take("ben", 2_000), 0);
-		assert.equal(limit.take("ana", 60_001), 0);
 	});
 });

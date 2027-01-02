@@ -4,7 +4,7 @@
  * the sweep looks up. Each test uses a thread and run of its own, and the last one
  * deletes them, so the database's other rows are left alone.
  */
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -59,6 +59,15 @@ const usage = (overrides: Partial<ModelCalls.CallUsage> = {}): ModelCalls.CallUs
 const context = { threadId, user, model: "openrouter/auto" };
 
 describe.skipIf(!url)("ModelCalls and Runs", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				yield* sql`delete from runs where thread_id = ${threadId}`;
+			}).pipe(Effect.provide(layer)),
+		),
+	);
+
 	it.layer(layer, { excludeTestServices: true })((it) => {
 		type Row = {
 			finish_reason: string;
@@ -108,7 +117,14 @@ describe.skipIf(!url)("ModelCalls and Runs", () => {
 				yield* record.finish(usage(), { stopped: false });
 				const row = (yield* rowOf(id))!;
 				// numeric comes back as a string, with the 6 places of numeric(12, 6).
-				assert.deepInclude(row, { finish_reason: "stop", model: "anthropic/claude-haiku-5.5-20261001", input_tokens: 1000, output_tokens: 50, cached_tokens: 900, cost_usd: "0.000123" });
+				assert.deepInclude(row, {
+					finish_reason: "stop",
+					model: "anthropic/claude-haiku-5.5-20261001",
+					input_tokens: 1000,
+					output_tokens: 50,
+					cached_tokens: 900,
+					cost_usd: "0.000123",
+				});
 				assert.deepStrictEqual(row.tool_calls, [{ name: "web_search", status: "ok" }]);
 				assert.isAtLeast(row.duration_ms, 0);
 				const [charged] = yield* sql<{ is_reply: boolean }>`select is_reply from charged_runs where id = ${id}`;
@@ -219,13 +235,6 @@ describe.skipIf(!url)("ModelCalls and Runs", () => {
 				assert.deepStrictEqual(report.totals, { runs: 3, input_tokens: 3000, output_tokens: 150, cached_tokens: 2700, cost_usd: 0.000369 });
 				assert.deepStrictEqual(yield* runs.usageReport({ user, thread: "" }), yield* runs.usageReport({ user }));
 				assert.deepStrictEqual((yield* runs.usageReport({ user: `nobody-${run}` })).totals, { runs: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, cost_usd: 0 });
-			}),
-		);
-
-		it.effect("cleans up", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				yield* sql`delete from runs where thread_id = ${threadId}`;
 			}),
 		);
 	});

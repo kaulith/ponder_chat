@@ -266,6 +266,9 @@ export async function signIn(page: Page, db: postgres.Sql, fake: Fake, email: st
 	return person;
 }
 
+/** The sidebar's account menu trigger, regardless of configured white-label app name. */
+export const accountMenu = (page: Page) => page.locator('[data-slot="sidebar-header"]').getByRole("button").first();
+
 /** The prompt field, and the chat's messages. */
 export const chat = {
 	field: (page: Page) => page.locator('[data-slot="prompt-input"] textarea'),

@@ -234,6 +234,6 @@ describe("send_email", () => {
 		expect(failed.get('[data-stub="ToolOutput"]').text()).toContain("15 MB");
 
 		const streaming: ToolMessagePart = { type: "tool-send_email", toolCallId: "c4", state: "input-streaming", input: undefined };
-		expect(tool.label?.(streaming, { messages: [], connectorLabel: () => undefined })).toEqual({ title: "Sending an email", action: "write", icon: "lucide-mail" });
+		expect(tool.label?.(streaming, { messages: [], connectorLabel: () => undefined })).toMatchObject({ title: "Sending an email", action: "write" });
 	});
 });

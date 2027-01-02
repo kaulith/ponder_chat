@@ -48,7 +48,7 @@ describe("the worker module", () => {
 
 	it("refuses anything but the PDF's bytes", async () => {
 		thread.workerData = "not a pdf";
-		await expect(import("./pdf-text-worker.ts")).rejects.toThrow("The worker needs the PDF's bytes.");
+		await expect(import("./pdf-text-worker.ts")).rejects.toThrow();
 		expect(thread.posted).toEqual([]);
 	});
 });

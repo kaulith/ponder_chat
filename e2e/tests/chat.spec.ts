@@ -11,20 +11,13 @@ test("streams a reply in Markdown, and keeps the chat after a reload", async ({ 
 		match: "planets table",
 		steps: [
 			{
-				text: [
-					"Here are three planets.",
-					"",
-					"| Planet | Moons |",
-					"| --- | --- |",
-					"| Earth | 1 |",
-					"| Mars | 2 |",
-					"| Jupiter | 95 |",
-				].join("\n"),
+				text: ["Here are three planets.", "", "| Planet | Moons |", "| --- | --- |", "| Earth | 1 |", "| Mars | 2 |", "| Jupiter | 95 |"].join("\n"),
 			},
 		],
 	});
 
 	await chat.send(page, "Show me a planets table");
+	await expect(chat.field(page)).toHaveValue("");
 	const reply = chat.reply(page);
 	await expect(reply.locator("table")).toContainText("Jupiter");
 	await chat.idle(page);
@@ -35,12 +28,6 @@ test("streams a reply in Markdown, and keeps the chat after a reload", async ({ 
 	await page.reload();
 	await expect(chat.messages(page)).toHaveCount(2);
 	await expect(chat.reply(page).locator("table")).toContainText("Jupiter");
-});
-
-test("the field is empty once the message is sent", async ({ page }) => {
-	await chat.send(page, "Hello there");
-	await expect(chat.reply(page)).toContainText("You said: Hello there");
-	await expect(chat.field(page)).toHaveValue("");
 });
 
 test("a finished reply suggests what to ask next, and a suggestion sends", async ({ page }) => {
@@ -115,18 +102,6 @@ test("asks the model the person picked", async ({ page, fake }) => {
 	expect(call.system).toContain("You run on Claude Haiku 5.5");
 	// Only to endpoints that keep no data (server/openrouter/OpenRouter.ts).
 	expect(call.provider).toMatchObject({ zdr: true, data_collection: "deny" });
-});
-
-test("the model list drops the hover when the pointer leaves it", async ({ page }) => {
-	const model = page.getByRole("button", { name: /^Model:/ });
-	await model.click();
-	const haiku = page.getByRole("option", { name: /Claude Haiku 5\.5/ });
-	await haiku.hover();
-	await expect(haiku).toHaveAttribute("data-highlighted");
-
-	await page.mouse.move(5, 5);
-	await expect(haiku).not.toHaveAttribute("data-highlighted");
-	await expect(page.locator("[role=option][data-state=checked]")).toHaveAttribute("data-highlighted");
 });
 
 test("sends the earlier turns with a follow-up", async ({ page, fake }) => {

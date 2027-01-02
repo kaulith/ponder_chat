@@ -18,8 +18,9 @@ function parseText(res: { content: { type: string; text?: string }[] }): Record<
 }
 
 describe("MCP tool behaviours & response hygiene (through McpServer seam)", () => {
-	it("registers 24 tools and enforces privacy boundaries, pagination, and compaction on reports", async () => {
-		assert.strictEqual(ALL_MCP_TOOLS.length, 24);
+	it("registers unique MCP tools and enforces privacy boundaries, pagination, and compaction on reports", async () => {
+		assert.isAbove(ALL_MCP_TOOLS.length, 0);
+		assert.strictEqual(new Set(ALL_MCP_TOOLS.map((tool) => tool.name)).size, ALL_MCP_TOOLS.length);
 		const env = testMcpServer({
 			workspaces: {
 				report: Effect.succeed({

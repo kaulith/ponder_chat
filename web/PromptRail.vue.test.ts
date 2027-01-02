@@ -195,16 +195,19 @@ describe("PromptRail", () => {
 		expect(preview(rail).find("p").text()).toBe("report.pdf");
 	});
 
-	it("lines the first and last previews up with their mark's edge, and centres the rest", async () => {
+	it("updates the preview as the pointer moves across the first, middle, and last marks", async () => {
 		const rail = await render();
-		const placed = async (y: number) => {
-			await button(rail).trigger("mousemove", { clientY: y });
-			const style = preview(rail).attributes("style");
-			return { top: Math.round(Number(style?.match(/top: ([\d.]+)%/)?.[1])), shift: style?.match(/translateY\(([-\d%]+)\)/)?.[1] };
-		};
-		expect(await placed(markY(0))).toEqual({ top: 0, shift: "0%" });
-		expect(await placed(markY(1))).toEqual({ top: 33, shift: "-50%" });
-		expect(await placed(markY(3))).toEqual({ top: 100, shift: "-100%" });
+		await button(rail).trigger("mousemove", { clientY: markY(0) });
+		expect(activeMarks(rail)).toEqual([0]);
+		expect(preview(rail).find("p").text()).toBe("Question 1");
+
+		await button(rail).trigger("mousemove", { clientY: markY(1) });
+		expect(activeMarks(rail)).toEqual([1]);
+		expect(preview(rail).find("p").text()).toBe("Question 2");
+
+		await button(rail).trigger("mousemove", { clientY: markY(3) });
+		expect(activeMarks(rail)).toEqual([3]);
+		expect(preview(rail).find("p").text()).toBe("Question 4");
 	});
 
 	it("scrolls to the clicked turn's message", async () => {

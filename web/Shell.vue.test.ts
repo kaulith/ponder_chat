@@ -412,8 +412,6 @@ describe("Shell", () => {
 		await flushPromises();
 		await nextTick();
 
-		expect(wrapper.get("[data-slot='shell']").attributes("style")).toContain("height: 500px");
-
 		// Breadcrumb parent opens workspace.
 		await wrapper.get("[data-crumb='Engineering']").trigger("click");
 		expect(workspaceState.showWorkspace).toHaveBeenCalledWith("eng");
@@ -426,15 +424,20 @@ describe("Shell", () => {
 		expect(threadState.open).toHaveBeenCalledWith("t9");
 		await wrapper.get("[data-ws='ask']").trigger("click");
 		expect(handOverMock).toHaveBeenCalledWith("t-new", expect.objectContaining({ text: "Hi workspace" }));
+		const deletedStartCount = threadState.start.mock.calls.length;
 		await wrapper.get("[data-ws='deleted']").trigger("click");
+		expect(threadState.start).toHaveBeenCalledTimes(deletedStartCount + 1);
 		await wrapper.get("[data-ws='new-chat']").trigger("click");
+		expect(threadState.start).toHaveBeenCalledTimes(deletedStartCount + 2);
 
 		// Mobile slot buttons on WorkspacePage.
 		await wrapper.get("[data-stub='workspace-page'] button[aria-label='Chats']").trigger("click");
 		await nextTick();
 		await flushPromises();
 		expect(wrapper.find("[data-stub='bottom-sheet']").exists()).toBe(true);
+		const startCount = threadState.start.mock.calls.length;
 		await wrapper.get("[data-stub='workspace-page'] button[aria-label='New chat']").trigger("click");
+		expect(threadState.start).toHaveBeenCalledTimes(startCount + 1);
 
 		// Mobile sheet ChatsPanel events.
 		const sheetPanel = wrapper.get("[data-stub='chats-panel-sheet']");
@@ -454,7 +457,9 @@ describe("Shell", () => {
 		await wrapper.get("[data-chat='saved']").trigger("click");
 		expect(threadState.refresh).toHaveBeenCalled();
 		expect(accountState.refreshCredits).toHaveBeenCalled();
+		const creditCalls = accountState.refreshCredits.mock.calls.length;
 		await wrapper.get("[data-chat='refused']").trigger("click");
+		expect(accountState.refreshCredits).toHaveBeenCalledTimes(creditCalls + 1);
 		await wrapper.get("[data-chat='open-memory']").trigger("click");
 		expect(settingsState.openSettings).toHaveBeenCalledWith("memory");
 
@@ -470,8 +475,11 @@ describe("Shell", () => {
 		// Chat header mobile buttons + closing BottomSheet via v-model:open.
 		await wrapper.get("[data-slot='chat-header'] button[aria-label='Chats']").trigger("click");
 		await nextTick();
+		expect(wrapper.find("[data-stub='bottom-sheet']").exists()).toBe(true);
 		await wrapper.get("[data-sheet='close']").trigger("click");
+		const startCount2 = threadState.start.mock.calls.length;
 		await wrapper.get("[data-slot='chat-header'] button[aria-label='New chat']").trigger("click");
+		expect(threadState.start).toHaveBeenCalledTimes(startCount2 + 1);
 
 		// WorkspaceDialogs mounts when workspaceDialogUsed becomes true.
 		workspaceDialogUsed.value = true;
@@ -483,7 +491,9 @@ describe("Shell", () => {
 		expect(sidebar.find("[data-menu='Admin']").exists()).toBe(false);
 
 		// Settings & Sign out menu items, new workspace, open usage.
+		const settingsCalls = settingsState.openSettings.mock.calls.length;
 		await sidebar.get("[data-menu='Settings']").trigger("click");
+		expect(settingsState.openSettings).toHaveBeenCalledTimes(settingsCalls + 1);
 		await sidebar.get("[data-menu='Sign out']").trigger("click");
 		expect(accountState.signOut).toHaveBeenCalled();
 		await sidebar.get("[data-act='new-ws']").trigger("click");

@@ -83,6 +83,7 @@ type Wrapper = Awaited<ReturnType<typeof openDialog>>;
 const input = (wrapper: Wrapper, label: string) => wrapper.get(`[data-label="${label}"] input`);
 
 afterEach(() => {
+	mocks.found.value = null;
 	vi.resetAllMocks();
 });
 

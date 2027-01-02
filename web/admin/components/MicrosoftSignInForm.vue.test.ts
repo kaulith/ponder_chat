@@ -62,7 +62,11 @@ function mountForm(fields: Partial<MicrosoftSignIn> = {}, turningOn = false, red
 
 const input = (wrapper: ReturnType<typeof mountForm>, label: string) => wrapper.get(`[data-label="${label}"] input`);
 
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+
 afterEach(() => {
+	if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+	else Reflect.deleteProperty(navigator, "clipboard");
 	vi.resetAllMocks();
 });
 

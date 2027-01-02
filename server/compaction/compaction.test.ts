@@ -4,7 +4,7 @@
  * compaction-flow.check.ts check the pure parts and one compaction run.
  */
 import * as PgClient from "@effect/sql-pg/PgClient";
-import { assert, describe, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import type { OpenRouterProvider } from "@openrouter/ai-sdk-provider";
 import type { UIMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -25,7 +25,7 @@ import { compactionHooks } from "../tools/compaction-hooks.ts";
 import * as CompactionStore from "./store.ts";
 import * as Summarizer from "./summarize.ts";
 import { summaryMessage } from "./summary.ts";
-import { DEFAULT_RATIO } from "./tokens.ts";
+import { DEFAULT_RATIO, estimate } from "./tokens.ts";
 import { renderTranscript } from "./transcript.ts";
 
 const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
@@ -194,6 +194,13 @@ describe("artifacts in a summary", () => {
 	}
 });
 
+describe("token estimation", () => {
+	it("estimates generic binary files by bytes and counts non-BMP characters as 4 UTF-8 bytes", () => {
+		assert.strictEqual(estimate([{ type: "file", mediaType: "application/zip", data: new Uint8Array(400) }]).media, 100);
+		assert.strictEqual(estimate("😀").text, estimate("abcd").text);
+	});
+});
+
 const url = process.env.TEST_DATABASE_URL;
 const database = Layer.mergeAll(CompactionStore.layer, Threads.layer).pipe(
 	Layer.provideMerge(Database.layer),
@@ -203,6 +210,16 @@ const run = Math.random().toString(36).slice(2, 10);
 const owner = `test-${run}`;
 
 describe.skipIf(!url)("compaction's store", () => {
+	afterAll(() =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const sql = yield* PgClient.PgClient;
+				// The summaries and ratios go with their threads.
+				yield* sql`delete from threads where owner = ${owner}`;
+			}).pipe(Effect.provide(database)),
+		),
+	);
+
 	it.layer(database, { excludeTestServices: true })((it) => {
 		it.effect("keeps a summary while the messages it read stay the same, and the thread's token ratio", () =>
 			Effect.gen(function* () {
@@ -237,14 +254,6 @@ describe.skipIf(!url)("compaction's store", () => {
 				yield* store.saveTokenRatio(id, "m", 1.5);
 				assert.deepStrictEqual(yield* store.loadSummary(id, thread), Option.none());
 				assert.strictEqual(yield* store.tokenRatio(id, "m"), DEFAULT_RATIO);
-			}),
-		);
-
-		it.effect("cleans up", () =>
-			Effect.gen(function* () {
-				const sql = yield* PgClient.PgClient;
-				// The summaries and ratios go with their threads.
-				yield* sql`delete from threads where owner = ${owner}`;
 			}),
 		);
 	});

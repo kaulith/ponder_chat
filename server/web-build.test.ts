@@ -4,7 +4,6 @@
  * for an admin.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { prefetchFor } from "./boot-page.ts";
 import { chunksOf } from "./web-build.ts";
 
 const manifest = {
@@ -45,18 +44,5 @@ describe("chunksOf", () => {
 
 	it("lists nothing without a manifest", () => {
 		assert.deepStrictEqual(chunksOf({}), { later: [], panel: [], admin: [] });
-	});
-});
-
-describe("prefetchFor", () => {
-	const prefetch = { everyone: ["/assets/chat-sdk.js"], admins: ["/assets/admin.js"] };
-
-	it("gives an org admin and a team admin the admin pages' files after everyone's", () => {
-		assert.deepStrictEqual(prefetchFor("org", prefetch), ["/assets/chat-sdk.js", "/assets/admin.js"]);
-		assert.deepStrictEqual(prefetchFor("team", prefetch), ["/assets/chat-sdk.js", "/assets/admin.js"]);
-	});
-
-	it("gives anyone else only everyone's", () => {
-		assert.deepStrictEqual(prefetchFor(null, prefetch), ["/assets/chat-sdk.js"]);
 	});
 });

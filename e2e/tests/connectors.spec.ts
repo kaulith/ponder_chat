@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
+import { DEFAULT_BRAND_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import type { ConnectorView } from "../../shared/connectors.ts";
 import type { McpCall } from "../mcp/calls.ts";
@@ -37,10 +38,10 @@ async function askInTwoTabs(page: Page, fake: Fake, order: string, steps: Step[]
 	await fake.chat({ match: order, steps });
 	await page.goto("/");
 	await chat.send(page, `Add a gift-wrap note to order ${order}`);
-	await expect(page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	const other = await page.context().newPage();
 	await other.goto(page.url());
-	await expect(other.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(other.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	return other;
 }
 
@@ -94,7 +95,7 @@ test("adds a server that needs no sign-in", async ({ page }) => {
 	await dialog.getByRole("button", { name: "Add", exact: true }).click();
 
 	await expect(dialog.getByText("Test Shop is connected")).toBeVisible();
-	await expect(dialog.getByText("2 tools. Ponder uses the 1 that only read, and asks you before it uses the other 1.")).toBeVisible();
+	await expect(dialog.getByText(`2 tools. ${DEFAULT_BRAND_NAME} uses the 1 that only read, and asks you before it uses the other 1.`)).toBeVisible();
 	await dialog.getByRole("button", { name: "Done" }).click();
 	await expect(page.getByRole("button", { name: "Open Test Shop" })).toBeVisible();
 });
@@ -197,7 +198,7 @@ test("asks before a tool that changes something, and runs it once allowed", asyn
 
 	await page.goto("/");
 	await chat.send(page, `Add a gift-wrap note to order ${order}`);
-	await expect(page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	// The card shows the real tool's input, not connector_call's.
 	const card = page.locator("[data-slot=confirmation]");
 	await card.getByText("Show details").click();
@@ -256,11 +257,11 @@ test("an approval answered in two tabs runs the call once", async ({ page, fake 
 
 	await page.goto("/");
 	await chat.send(page, `Add a gift-wrap note to order ${order}`);
-	await expect(page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	// The same chat in a second tab, while the question waits.
 	const other = await page.context().newPage();
 	await other.goto(page.url());
-	await expect(other.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(other.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 
 	await page.getByRole("button", { name: "Allow once" }).click();
 	await expect(chat.reply(page)).toContainText("I added the note.");
@@ -404,10 +405,10 @@ test("keeps a question after a reload, and runs the call once allowed", async ({
 
 	await page.goto("/");
 	await chat.send(page, `Add a gift-wrap note to order ${order}`);
-	await expect(page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	// The question comes back from the saved reply, with its signature.
 	await page.reload();
-	await expect(page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	await page.getByRole("button", { name: "Allow once" }).click();
 
 	await expect(chat.reply(page)).toContainText("I added the note.");
@@ -441,7 +442,7 @@ test("does not run a call that the person allows after turning its tool off", as
 
 	await page.goto("/");
 	await chat.send(page, `Add a late note to order ${order}`);
-	await expect(page.getByText("Allow Ponder to use Shop: Add note?")).toBeVisible();
+	await expect(page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop: Add note?`)).toBeVisible();
 	// While the approval waits, the person turns the tool off in another tab.
 	const [shop] = (await jsonOf<Connectors>(await page.request.get("/api/connectors"))).connectors;
 	const off = await page.request.patch(`/api/connectors/${shop.id}`, { data: { rules: { add_note: "off" } } });

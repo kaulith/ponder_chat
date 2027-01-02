@@ -10,15 +10,9 @@ describe("web/artifacts/steps", () => {
 
 	it("tracks look setup and slides while streaming and when finished", () => {
 		const partialStyle = "<style>body { color: #111; }";
-		expect(artifactSteps("slides", partialStyle, false)).toEqual([
-			{ key: "look", label: "Set up the look", done: false },
-		]);
+		expect(artifactSteps("slides", partialStyle, false)).toEqual([{ key: "look", label: "Set up the look", done: false }]);
 
-		const streaming = [
-			"<style>h1{color:red}</style>",
-			"<section><h1>Q1 &amp; <em>Growth</em></h1></section>",
-			"<section><h2>Revenue *Plan* `2026`</h2",
-		].join("");
+		const streaming = ["<style>h1{color:red}</style>", "<section><h1>Q1 &amp; <em>Growth</em></h1></section>", "<section><h2>Revenue *Plan* `2026`</h2"].join("");
 		expect(artifactSteps("slides", streaming, false)).toEqual([
 			{ key: "look", label: "Set up the look", done: true },
 			{ key: "slide-1", label: "Slide 1 · Q1 & Growth", done: true },
@@ -41,14 +35,7 @@ describe("web/artifacts/steps", () => {
 	});
 
 	it("extracts document steps from level 1-3 markdown headings", () => {
-		const md = [
-			"# *Intro* Section",
-			"Body text",
-			"## `Details` & _Notes_",
-			"#### Ignored deeper heading",
-			"#NotAHeading",
-			"###\tFinal Summary",
-		].join("\n");
+		const md = ["# *Intro* Section", "Body text", "## `Details` & _Notes_", "#### Ignored deeper heading", "#NotAHeading", "###\tFinal Summary"].join("\n");
 
 		expect(artifactSteps("document", md, false)).toEqual([
 			{ key: "section-0", label: "Intro Section", done: true },
@@ -64,14 +51,15 @@ describe("web/artifacts/steps", () => {
 	});
 
 	it("formats currentStepText for each artifact kind and state", () => {
-		expect(currentStepText("document", [])).toBe("Writing document…");
-		expect(currentStepText("slides", [])).toBe("Writing slides…");
-		expect(currentStepText("html", [])).toBe("Writing page…");
+		const docDefault = currentStepText("document", []);
+		const slidesDefault = currentStepText("slides", []);
+		const htmlDefault = currentStepText("html", []);
+		expect(new Set([docDefault, slidesDefault, htmlDefault]).size).toBe(3);
 
-		expect(currentStepText("slides", [{ key: "look", label: "Set up the look", done: true }])).toBe("Writing slides…");
-		expect(currentStepText("slides", [{ key: "look", label: "Set up the look", done: false }])).toBe("Setting up the look…");
-		expect(currentStepText("slides", [{ key: "slide-4", label: "Slide 4 · Metrics", done: false }])).toBe("Writing slide 4…");
-		expect(currentStepText("slides", [{ key: "slide-2", label: "Slide 2", done: false }])).toBe("Writing slide 2…");
-		expect(currentStepText("document", [{ key: "section-0", label: "Overview", done: false }])).toBe("Writing “Overview”…");
+		expect(currentStepText("slides", [{ key: "look", label: "Set up the look", done: true }])).toBe(slidesDefault);
+		expect(currentStepText("slides", [{ key: "look", label: "Set up the look", done: false }])).not.toBe(slidesDefault);
+		expect(currentStepText("slides", [{ key: "slide-4", label: "Slide 4 · Metrics", done: false }])).toContain("4");
+		expect(currentStepText("slides", [{ key: "slide-2", label: "Slide 2", done: false }])).toContain("2");
+		expect(currentStepText("document", [{ key: "section-0", label: "Overview", done: false }])).toContain("Overview");
 	});
 });

@@ -245,7 +245,7 @@ describe("Teams page", () => {
 		expect(rows(w)[0]?.text()).toContain("People and Policies");
 		expect(rows(w)[1]?.text()).toContain("Archived");
 		expect(rows(w)[1]?.text()).toContain("—");
-		expect(rows(w)[1]?.find(".text-ink-amber-6").text()).toBe("0");
+		expect(rows(w)[1]?.findAll('[data-stub="ListCell"]')[2]?.text()).toBe("0");
 		expect(w.findAllComponents(RouterLinkStub).map((link) => link.props("to"))).toEqual(["/teams/t1", "/teams/t%202"]);
 	});
 

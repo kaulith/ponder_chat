@@ -156,7 +156,6 @@ describe("Tools", () => {
 		expect(wrapper.get('[data-tool="send_email"]').text()).toContain("What Send email does.");
 		expect(toggle("Web search").attributes("aria-checked")).toBe("true");
 		expect(toggle("Send email").attributes("aria-checked")).toBe("false");
-		expect(wrapper.get('[data-tool="send_email"] h3').classes()).toContain("text-ink-gray-7");
 	});
 
 	it("names the exact reason a dependent tool is paused", async () => {

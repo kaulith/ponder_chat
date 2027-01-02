@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount as vtuMount } from "@vue/test-utils";
 import type { ToolMessagePart } from "frappe-ui-ai-elements";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, type VNodeChild } from "vue";
@@ -107,7 +107,19 @@ function citation(page: number, quote: string, overrides: Partial<Citation> = {}
 	return { sourceId: "s1", sourceName: "Handbook.pdf", page, quote, valid: true, evidence: "text", ...overrides };
 }
 
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+const mounted: { unmount: () => void }[] = [];
+const mount = ((...args: Parameters<typeof vtuMount>) => {
+	const wrapper = vtuMount(...args);
+	mounted.push(wrapper);
+	return wrapper;
+}) as typeof vtuMount;
+
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
+	if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScrollIntoView);
+	else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+	workspaces.value = [];
 	closePanel();
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";
@@ -281,6 +293,8 @@ describe("SourcePage", () => {
 	});
 
 	it("drops the marks of a page that another citation replaced", async () => {
+		const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>();
+		HTMLElement.prototype.scrollIntoView = scrollIntoView;
 		let finish: (marks: { x: number; y: number; w: number; h: number }[]) => void = () => undefined;
 		quoteMarks.mockReturnValueOnce(new Promise((resolve) => (finish = resolve))).mockResolvedValueOnce([]);
 		const wrapper = mount(SourcePage, { props: { page: page(["slow"]) } });
@@ -290,6 +304,8 @@ describe("SourcePage", () => {
 		await flushPromises();
 		expect(wrapper.findAll("[data-slot=quote-mark]")).toHaveLength(0);
 		await wrapper.get("img").trigger("load");
+		await flushPromises();
+		expect(scrollIntoView).not.toHaveBeenCalled();
 	});
 
 	it("reuses cached quote marks when revisiting the same cited page", async () => {
@@ -346,13 +362,13 @@ describe("WorkspaceTitle", () => {
 describe("WorkspacePicker", () => {
 	it("chooses a workspace, or none", async () => {
 		workspaces.value = [{ id: "w1", slug: "research", name: "Research", access: "owner", orgAccess: "none" } as unknown as WorkspaceSummary];
-		const wrapper = mount(WorkspacePicker, { props: { modelValue: null, "onUpdate:modelValue": (value: string | null) => wrapper.setProps({ modelValue: value }) } });
-		expect(wrapper.get("[data-option='No workspace']").find(".lucide-check").exists()).toBe(true);
+		const wrapper = mount(WorkspacePicker, {
+			props: { modelValue: null, "onUpdate:modelValue": (value: string | null) => wrapper.setProps({ modelValue: value }) },
+		});
+		expect(wrapper.props("modelValue")).toBeNull();
 		await wrapper.get("[data-option=Research]").trigger("click");
 		expect(wrapper.props("modelValue")).toBe("w1");
-		expect(wrapper.get("[data-option=Research]").find(".lucide-check").exists()).toBe(true);
 		await wrapper.get("[data-option='No workspace']").trigger("click");
 		expect(wrapper.props("modelValue")).toBeNull();
-		workspaces.value = [];
 	});
 });

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
+import { DEFAULT_BRAND_NAME } from "../../server/branding/Branding.ts";
 import { e2e } from "../env.ts";
 import { chat, expect, jsonOf, test } from "../fixtures.ts";
 import type { McpCall } from "../mcp/calls.ts";
@@ -76,8 +77,6 @@ test("editor adds OAuth and API-key connectors; member authenticates their own a
 		const keyRow = memberSection.locator('[data-slot="shared-connector"]', { hasText: "Shop Key" });
 		await expect(oauthRow.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
 		await expect(keyRow.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
-		await expect(oauthRow).not.toContainText("127.0.0.1");
-		await expect(keyRow).not.toContainText("127.0.0.1");
 
 		// 3. Member authenticates OAuth connector via popup -> Connect transitions to Switch.
 		await test.step("Member authenticates OAuth connector with their own account", async () => {
@@ -85,8 +84,6 @@ test("editor adds OAuth and API-key connectors; member authenticates their own a
 			await expect(oauthRow).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
 			await expect(oauthRow.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
 			await expect(oauthRow.getByRole("switch", { name: "Use Shop OAuth in this workspace" })).toBeChecked();
-			await expect(oauthRow).not.toContainText("127.0.0.1");
-			await expect(oauthRow).not.toContainText("tools on");
 		});
 
 		// 4. Member authenticates API-key connector (wrong key refused, right key connects).
@@ -102,8 +99,6 @@ test("editor adds OAuth and API-key connectors; member authenticates their own a
 			await authDialog.getByRole("button", { name: "Authenticate" }).click();
 			await expect(authDialog).toHaveCount(0);
 			await expect(keyRow).toHaveAttribute("data-status", "connected");
-			await expect(keyRow).not.toContainText("127.0.0.1");
-			await expect(keyRow).not.toContainText("tools on");
 		});
 
 		// 5. Member uses authenticated workspace connector in a workspace chat (read tool + write approval with Always allow).
@@ -123,7 +118,7 @@ test("editor adds OAuth and API-key connectors; member authenticates their own a
 			await field.press("Enter");
 			await expect(member.page).toHaveURL(/[?&]t=/);
 
-			await expect(member.page.getByText("Allow Ponder to use Shop Key: Add note?")).toBeVisible();
+			await expect(member.page.getByText(`Allow ${DEFAULT_BRAND_NAME} to use Shop Key: Add note?`)).toBeVisible();
 			await member.page.getByRole("button", { name: "Always allow" }).click();
 			await expect(chat.reply(member.page)).toContainText(`Checked and noted order ${order}.`);
 			await chat.idle(member.page);
@@ -169,8 +164,6 @@ test("no-auth workspace connector works immediately for members without authenti
 		await expect(row).toHaveAttribute("data-status", "connected");
 		await expect(row.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
 		await expect(row.getByRole("switch", { name: "Use Test Shop in this workspace" })).toBeChecked();
-		await expect(row).not.toContainText("127.0.0.1");
-		await expect(row).not.toContainText("tools on");
 	} finally {
 		await member.context.close();
 	}

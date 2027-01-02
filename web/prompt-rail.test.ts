@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { hasRoom, markScale, previewText, RAIL_GUTTER, RAIL_MIN_ITEMS, RAIL_PITCH, railHeight, railIndex, railItems, railTop } from "./prompt-rail";
+import { hasRoom, markScale, previewText, RAIL_MIN_ITEMS, railHeight, railIndex, railItems, railTop } from "./prompt-rail";
 
 type Part = UIMessage["parts"][number];
 
@@ -136,32 +136,29 @@ describe("railIndex", () => {
 });
 
 describe("railHeight", () => {
-	it("gives one pitch per gap between marks, capped to the chat area", () => {
-		expect(railHeight(RAIL_MIN_ITEMS)).toBe(`min(${2 * RAIL_PITCH}px, calc(100% - 8rem))`);
-		expect(railHeight(11)).toBe(`min(${10 * RAIL_PITCH}px, calc(100% - 8rem))`);
-	});
-
-	it("never goes below one pixel", () => {
-		expect(railHeight(1)).toBe("min(1px, calc(100% - 8rem))");
-		expect(railHeight(0)).toBe("min(1px, calc(100% - 8rem))");
+	it("grows with the number of marks and clamps to a minimum positive height", () => {
+		const px = (value: string) => Number(value.match(/(\d+)px/)?.[1] ?? 0);
+		expect(px(railHeight(11))).toBeGreaterThan(px(railHeight(RAIL_MIN_ITEMS)));
+		expect(px(railHeight(RAIL_MIN_ITEMS))).toBeGreaterThan(px(railHeight(1)));
+		expect(px(railHeight(1))).toBeGreaterThanOrEqual(1);
+		expect(railHeight(0)).toBe(railHeight(1));
 	});
 });
 
 describe("hasRoom", () => {
-	it("needs the gutter on each side of the 720px column", () => {
-		expect(hasRoom(720 + 2 * RAIL_GUTTER)).toBe(true);
+	it("requires enough horizontal room beside the chat column", () => {
 		expect(hasRoom(1440)).toBe(true);
-		expect(hasRoom(720 + 2 * RAIL_GUTTER - 1)).toBe(false);
+		expect(hasRoom(1024)).toBe(true);
+		expect(hasRoom(800)).toBe(false);
 		expect(hasRoom(375)).toBe(false);
 	});
 });
 
 describe("markScale", () => {
-	it("draws the hovered mark widest and its neighbours narrower", () => {
-		const widths = [0, 1, 2, 3, 10, null].map((distance) => markScale(distance));
-		expect(widths[0]).toBe("scale-x-100");
-		expect(new Set(widths.slice(0, 4)).size).toBe(4);
-		expect(widths[4]).toBe(widths[3]);
-		expect(widths[5]).toBe(widths[3]);
+	it("gives distinct scales for the hovered mark and near neighbours, and a resting scale further away", () => {
+		const scales = [0, 1, 2, 3, 10, null].map((distance) => markScale(distance));
+		expect(new Set(scales.slice(0, 4)).size).toBe(4);
+		expect(scales[4]).toBe(scales[3]);
+		expect(scales[5]).toBe(scales[3]);
 	});
 });

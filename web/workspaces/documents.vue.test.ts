@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount as vtuMount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, shallowRef } from "vue";
 import { closePanel, panelItem, viewDocumentDetails, viewFile, type DocumentDetailsRequest, type ViewedFile } from "../side-panel/panel";
@@ -120,14 +120,23 @@ function deferred<T>() {
 	return { promise, resolve, reject };
 }
 
+const mounted: { unmount: () => void }[] = [];
+const mount = ((...args: Parameters<typeof vtuMount>) => {
+	const wrapper = vtuMount(...args);
+	mounted.push(wrapper);
+	return wrapper;
+}) as typeof vtuMount;
+
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
 	mocks.viewer.mockReturnValue(true);
 });
 
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
 	closePanel();
 	clearWorkspaceUploads("w1");
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";
@@ -388,9 +397,6 @@ describe("WorkspaceDocuments", () => {
 		expect(wrapper.find("[data-slot=document-picker]").exists()).toBe(false);
 		await wrapper.setProps({ dropping: true });
 		expect(wrapper.find("[data-slot=document-drop]").exists()).toBe(true);
-		const handle = wrapper.vm as unknown as { upload: (files: File[]) => Promise<void> };
-		await handle.upload([]);
-		click.mockRestore();
 	});
 
 	it("shows no upload to someone who can only ask", () => {
@@ -444,7 +450,7 @@ describe("SourcesPanel", () => {
 		await wrapper.findAll("[data-option=Details]")[0]?.trigger("click");
 		const item = panelItem.value;
 		expect(item?.type).toBe("details");
-		if (item?.type !== "details") return;
+		if (item?.type !== "details") throw new Error("Expected details panel item");
 		expect(item.details.current()?.id).toBe("d1");
 		item.details.onChanged(doc({ status: "failed" }));
 		await nextTick();

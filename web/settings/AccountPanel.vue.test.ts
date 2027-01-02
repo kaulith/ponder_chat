@@ -107,6 +107,9 @@ describe("AccountPanel.vue", () => {
 
 		await findButton(wrapper, "Open MCP server").trigger("click");
 		expect(settings.tab).toBe("mcp-server");
+
+		await findButton(wrapper, "Sign out").trigger("click");
+		expect(state.signOut).toHaveBeenCalledTimes(1);
 	});
 
 	it("hides MCP row when disabled, still renders Connected apps for revocation, and handles load/404/disconnect errors", async () => {

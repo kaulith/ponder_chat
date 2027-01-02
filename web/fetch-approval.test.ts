@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
+import { brandName } from "./brand";
 import { fetchApprovalQuestion } from "./fetch-approval";
 
 function assistant(parts: unknown[]): UIMessage {
@@ -11,7 +12,8 @@ const waiting = (url: unknown) => ({ type: "tool-web_fetch", toolCallId: "c", st
 describe("fetchApprovalQuestion", () => {
 	it("shows the one address that waits, in full", () => {
 		const question = fetchApprovalQuestion([assistant([{ type: "text", text: "hi" }, waiting("https://example.com/a")])]);
-		expect(question).toBe("Allow Ponder to read https://example.com/a? You did not give this address, and no search found it.");
+		expect(question).toContain(brandName.value);
+		expect(question).toContain("https://example.com/a");
 	});
 
 	it("cuts a very long address", () => {
@@ -22,8 +24,9 @@ describe("fetchApprovalQuestion", () => {
 	});
 
 	it("names no address when none or several wait", () => {
-		const generic = "Allow Ponder to read this page? You did not give this address, and no search found it. Show details has its address.";
-		expect(fetchApprovalQuestion([])).toBe(generic);
+		const generic = fetchApprovalQuestion([]);
+		expect(generic).toContain(brandName.value);
+		expect(generic).not.toContain("https://");
 		expect(fetchApprovalQuestion([assistant([waiting("https://a.test"), waiting("https://b.test")])])).toBe(generic);
 		expect(fetchApprovalQuestion([assistant([waiting(42)])])).toBe(generic);
 		expect(fetchApprovalQuestion([assistant([{ type: "tool-web_fetch", toolCallId: "c", state: "output-available", input: { url: "x" } }])])).toBe(generic);

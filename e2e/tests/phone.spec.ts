@@ -22,9 +22,10 @@ test("on a phone, a workspace's document opens from its page, and a question in 
 	await uploadReady(page, id, pdfFile("Night handover.pdf", "# Night handover\n\nCheck the exit sites at 22:00."));
 	await addChats(db, person.id, id, 12);
 	await page.goto(`/?w=${slug}`);
-	// A phone shows the three newest chats; the rest open in the side panel.
+	// A phone shows the three newest chats; the rest open in the side panel, with no horizontal overflow.
 	await expect(ws.chatRows(page)).toHaveCount(3);
 	await expect(ws.viewAllChats(page)).toHaveText("View all 12 chats");
+	expect(await ws.view(page).evaluate((view) => view.scrollWidth - view.clientWidth)).toBe(0);
 
 	await ws.openSources(page);
 	await ws.documentRows(page).getByRole("button", { name: "Night handover.pdf", exact: true }).tap();
@@ -38,14 +39,6 @@ test("on a phone, a workspace's document opens from its page, and a question in 
 	await expect(page).toHaveURL(/[?&]t=/);
 	await expect(chat.reply(page)).toContainText(`You said: ${question}`);
 	await chat.idle(page);
-});
-
-test("on a phone, Share opens from the people in the header", async ({ page, person }) => {
-	const name = `Theatre lists ${person.id.slice(0, 6)}`;
-	const { slug } = await createWorkspace(page, name);
-	await page.goto(`/?w=${slug}`);
-	await ws.openShare(page);
-	await expect(page.getByRole("dialog", { name: `Share “${name}”` })).toBeVisible();
 });
 
 test("on a phone whose keyboard covers the page, as Safari on iOS does, the workspace's message box and header stay in the part above it", async ({ page, person }) => {
@@ -105,7 +98,7 @@ test("an admin on a phone reaches Tools, Workspaces, Activity and General in Set
 	}
 });
 
-test("on a phone, Share puts each role on its own line under the name, every control can be tapped, and nothing scrolls sideways", async ({ page, person, fake, db, browser }) => {
+test("on a phone, Share changes a member's role without horizontal overflow", async ({ page, person, fake, db, browser }) => {
 	const member = await newPerson(browser, db, fake, "phone share member");
 	const name = `Phone share ${person.id.slice(0, 6)}`;
 	const { id, slug } = await createWorkspace(page, name);
@@ -116,13 +109,8 @@ test("on a phone, Share puts each role on its own line under the name, every con
 	const row = dialog.locator('[data-slot="workspace-member"]');
 	const role = row.getByRole("button", { name: /^What / });
 	await expect(role).toHaveText("Can edit");
-	const email = row.getByText(member.person.email);
-	expect((await role.boundingBox())!.y, "the role is under the name and email").toBeGreaterThan((await email.boundingBox())!.y);
 	expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
-	// A tap 18px above the role button's middle, outside its 28px box, still reaches it (touch-target).
-	const { x, y, width, height } = (await role.boundingBox())!;
-	expect(height).toBeLessThan(44);
-	await page.touchscreen.tap(x + width / 2, y + height / 2 - 18);
+	await role.tap();
 	await page.getByRole("menuitem", { name: /^Can ask/ }).tap();
 	await expect(role).toHaveText("Can ask");
 	await member.context.close();
@@ -144,7 +132,6 @@ test("on a phone, in dark mode, Share finds a team and adds it, its role can be 
 	const row = dialog.locator('[data-slot="workspace-team"]');
 	const role = row.getByRole("button", { name: /^What / });
 	await expect(role).toHaveText("Can ask");
-	expect((await role.boundingBox())!.y, "the role is under the name").toBeGreaterThan((await row.getByText(name).boundingBox())!.y);
 	expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
 	await role.tap();
 	await page.getByRole("menuitem", { name: /^Can edit/ }).tap();

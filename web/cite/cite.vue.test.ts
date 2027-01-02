@@ -13,8 +13,10 @@ const stubs = await vi.hoisted(async () => {
 		inheritAttrs: false,
 		props: { disabled: Boolean },
 		emits: ["click"],
-		setup: (props, { slots, emit }) => () =>
-			vue.h("button", { type: "button", "data-stub": "Button", disabled: props.disabled, onClick: () => emit("click") }, slots.default?.()),
+		setup:
+			(props, { slots, emit }) =>
+			() =>
+				vue.h("button", { type: "button", "data-stub": "Button", disabled: props.disabled, onClick: () => emit("click") }, slots.default?.()),
 	});
 	// The trigger, the content with a `close` that the test can watch, and a button that closes it from outside.
 	const Popover = vue.defineComponent({
@@ -120,10 +122,12 @@ describe("CitationChip in the composer", () => {
 
 	it("hands on the editor's save, send and cancel", async () => {
 		const wrapper = chip({ editing: true, comment: "Old" });
-		const editor = wrapper.getComponent(CommentEditor);
-		editor.vm.$emit("save", "New");
-		editor.vm.$emit("send", "Sent");
-		editor.vm.$emit("cancel");
+		const field = wrapper.get("textarea");
+		await field.setValue("New");
+		await field.trigger("keydown", { key: "Enter" });
+		await field.setValue("Sent");
+		await field.trigger("keydown", { key: "Enter", metaKey: true });
+		await field.trigger("keydown", { key: "Escape" });
 		expect(wrapper.emitted("save")).toEqual([["New"]]);
 		expect(wrapper.emitted("send")).toEqual([["Sent"]]);
 		expect(wrapper.emitted("cancel")).toHaveLength(1);
@@ -212,8 +216,8 @@ describe("CiteSelection and CiteButton", () => {
 		await nextTick();
 		const tooLong = document.body.querySelector<HTMLButtonElement>("[data-cite-button]");
 		expect(tooLong?.textContent).toContain("Shorten selection");
-		expect(tooLong?.style.left).toBe("10px");
-		wrapper.findComponent(CiteButton).vm.$emit("cite");
+		expect(tooLong?.disabled).toBe(true);
+		tooLong?.click();
 		expect(wrapper.emitted("cite")).toBeUndefined();
 
 		pendingRef.value = pending(false);

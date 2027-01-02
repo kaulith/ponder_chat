@@ -197,11 +197,14 @@ describe("ThreadList", () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		document.body.innerHTML = "";
 	});
 
 	it("groups threads across Today, Yesterday, Previous 7 days, and Older, renders schedule metadata, and handles actions", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0));
 		const now = Date.now();
 		const day = 24 * 60 * 60 * 1000;
 		threadState.threads.value = [

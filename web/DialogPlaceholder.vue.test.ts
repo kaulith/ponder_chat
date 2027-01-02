@@ -9,18 +9,20 @@ const uiStubs = await vi.hoisted(async () => {
 		name: "Button",
 		props: { label: String, variant: String, theme: String, disabled: Boolean },
 		emits: ["click"],
-		setup: (props, { slots, emit, attrs }) => () =>
-			vue.h(
-				"button",
-				{
-					...attrs,
-					type: "button",
-					disabled: props.disabled,
-					"data-label": props.label,
-					onClick: (event: MouseEvent) => emit("click", event),
-				},
-				[slots.icon?.(), slots.default?.() ?? props.label ?? ""],
-			),
+		setup:
+			(props, { slots, emit, attrs }) =>
+			() =>
+				vue.h(
+					"button",
+					{
+						...attrs,
+						type: "button",
+						disabled: props.disabled,
+						"data-label": props.label,
+						onClick: (event: MouseEvent) => emit("click", event),
+					},
+					[slots.icon?.(), slots.default?.() ?? props.label ?? ""],
+				),
 	});
 	return { Button };
 });
@@ -175,8 +177,7 @@ describe("DialogPlaceholder", () => {
 		await nextTick();
 
 		const dialog = document.body.querySelector<HTMLElement>("[role='dialog']");
-		expect(dialog?.className).toContain("max-w-lg");
-		expect(dialog?.querySelector(".lucide-sparkles")).not.toBeNull();
+		expect(dialog?.textContent).toContain("Heads up");
 		expect(dialog?.textContent).toContain("First");
 		expect(dialog?.textContent).toContain("Second");
 
@@ -211,7 +212,6 @@ describe("DialogPlaceholder", () => {
 
 		const dialog = document.body.querySelector<HTMLElement>("[role='dialog']");
 		expect(dialog?.getAttribute("aria-label")).toBe("Dialog");
-		expect(dialog?.className).toContain("max-w-md");
 		expect(dialog?.textContent).toContain("Fill details");
 		expect(dialog?.textContent).toContain("Name*");
 		expect(dialog?.textContent).toContain("Alice");
@@ -234,7 +234,6 @@ describe("DialogPlaceholder", () => {
 		expect(dialog?.textContent).toContain("Plain confirm");
 		expect(dialog?.textContent).toContain("Yes");
 		expect(dialog?.textContent).toContain("No");
-		expect(dialog?.querySelector(".bg-surface-gray-2")).not.toBeNull();
 
 		wrapper.unmount();
 	});

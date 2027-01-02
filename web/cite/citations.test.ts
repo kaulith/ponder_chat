@@ -1,15 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import {
-	chosenCitations,
-	CITATION_MAX_COMMENT,
-	CITATION_MAX_TEXT,
-	CITATION_PART,
-	citationLabel,
-	citationPart,
-	withComment,
-	type Citation,
-} from "./citations";
+import { chosenCitations, CITATION_PART, citationLabel, citationPart, withComment, type Citation } from "./citations";
 
 function makeCitation(overrides: Partial<Citation> = {}): Citation {
 	return {
@@ -24,13 +15,9 @@ function makeCitation(overrides: Partial<Citation> = {}): Citation {
 }
 
 describe("web/cite/citations", () => {
-	it("exports citation constants and builds a citation part", () => {
-		expect(CITATION_PART).toBe("data-citation");
-		expect(CITATION_MAX_TEXT).toBe(8_000);
-		expect(CITATION_MAX_COMMENT).toBe(8_000);
-
+	it("builds a citation part", () => {
 		const citation = makeCitation();
-		expect(citationPart(citation)).toEqual({ type: "data-citation", data: citation });
+		expect(citationPart(citation)).toEqual({ type: CITATION_PART, data: citation });
 	});
 
 	it("extracts only valid citations from user messages", () => {
@@ -47,12 +34,7 @@ describe("web/cite/citations", () => {
 		const userMessage = {
 			id: "u1",
 			role: "user",
-			parts: [
-				{ type: "text", text: "hello" },
-				citationPart(valid),
-				{ type: CITATION_PART, data: { text: "missing id" } },
-				{ type: CITATION_PART, data: null },
-			],
+			parts: [{ type: "text", text: "hello" }, citationPart(valid), { type: CITATION_PART, data: { text: "missing id" } }, { type: CITATION_PART, data: null }],
 		} as unknown as UIMessage;
 		expect(chosenCitations(userMessage)).toEqual([valid]);
 	});
