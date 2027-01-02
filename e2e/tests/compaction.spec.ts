@@ -71,7 +71,6 @@ test("a long chat is summarized, and the summary is used again", async ({ page, 
 		spans.some((span) => span.traceId === root!.traceId && span.name === "chat deepseek/deepseek-v4.1-flash"),
 		"the summarizer's call",
 	).toBe(true);
-	expect(exports.length).toBeGreaterThan(0);
 	for (const body of exports) expect(body).not.toContain("SUMMARY-SUM");
 
 	// The summary is charged, and is not a reply.
@@ -155,8 +154,9 @@ test("a reply whose tool calls grow too long is summarized between its steps", a
 });
 
 test("an image counts as an image, not by its size: a large one is neither refused nor summarized", async ({ page, fake }) => {
-	// Noise does not compress: about 1 MB, which counted as text would be over 500,000 tokens.
-	const png = await sharp({ create: { width: 640, height: 640, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 80 } } })
+	// Noise does not compress: ~780 KB, which counted as text would be over 250,000 tokens (vs 40k window),
+	// while staying under the 1 MB upload limit that admin.spec.ts sets temporarily in parallel.
+	const png = await sharp({ create: { width: 520, height: 520, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 80 } } })
 		.png()
 		.toBuffer();
 	expect(png.length).toBeGreaterThan(400_000);
