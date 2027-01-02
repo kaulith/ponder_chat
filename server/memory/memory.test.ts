@@ -178,7 +178,14 @@ function heldAdapter(release: Deferred.Deferred<void>) {
 	const adapter: MemoryAdapter<Error> = {
 		id: "test",
 		recall: (_scope, query) => (query === "fail" ? Effect.fail(new Error("index down")) : Effect.succeed({ systemPrompt: `recalled for ${query}` })),
-		save: (_scope, turn) => Effect.as(Deferred.await(release), (saved.push(turn), turn.user === "fail" ? [{ ok: false, error: "no room" }] : [{ ok: true }])),
+		save: (_scope, turn) =>
+			Effect.andThen(
+				Deferred.await(release),
+				Effect.sync(() => {
+					saved.push(turn);
+					return turn.user === "fail" ? [{ ok: false, error: "no room" }] : [{ ok: true }];
+				}),
+			),
 	};
 	return { saved, adapter };
 }

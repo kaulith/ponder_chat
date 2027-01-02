@@ -70,9 +70,12 @@ test("a card draws again when the chat opens again", async ({ page, fake }) => {
 });
 
 test("shows progress while a card streams and renders it once ready", async ({ page, fake }) => {
+	// Keep the first newline near the end of the tool input so the streaming header stays visible
+	// before ShowUiPart switches to rendering the card, while completing in ~3s total.
+	const streamedCard = 'root = Stack([Heading("Phone plans compared")])\n';
 	await fake.chat({
 		match: "slow card",
-		steps: [{ toolCalls: [{ name: "show_ui", input: { title: "Phone plans", code: CARD } }], toolInputPieces: 24, delayMs: 50 }, { text: "Done." }],
+		steps: [{ toolCalls: [{ name: "show_ui", input: { title: "Phone plans", code: streamedCard } }], toolInputPieces: 40, delayMs: 80 }, { text: "Done." }],
 	});
 
 	await chat.send(page, "Draw a slow card");
